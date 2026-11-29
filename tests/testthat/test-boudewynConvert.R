@@ -102,3 +102,43 @@ test_that("LandR's merged BC spruce group Pice_eng_gla has a lookup entry", {
   ## Boudewyn has no hybrid code; white spruce (105) is used
   expect_identical(lookupBoudewynKeys("Pice_eng_gla", juris_id = "BC")$canfi_species, 105L)
 })
+
+# ── Boudewyn tables are fetched through prepInputs ──────────────────────────
+
+test_that("loadBoudewynTable downloads through prepInputs and parses the same table", {
+  testthat::skip_if_not_installed("reproducible")
+  slots <- c(".boudewyn_table3", ".boudewyn_table6_tb")
+  orig <- mget(slots, envir = .pkgEnv, ifnotfound = list(NULL))
+  on.exit(for (s in slots) .pkgEnv[[s]] <- orig[[s]])
+
+  # Reference: the plain download the module used before
+  urls <- c(table3    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table3.csv",
+            table6_tb = "https://nfi.nfis.org/resources/biomass_models/appendix2_table6_tb.csv")
+  refDir <- tempfile("ref"); dir.create(refDir)
+  inDir  <- tempfile("shared"); dir.create(inDir)   # stands in for the shared input folder
+  dest   <- tempfile("dest"); dir.create(dest)
+  on.exit(unlink(c(refDir, inDir, dest), recursive = TRUE), add = TRUE)
+  oo <- options(reproducible.inputPaths = inDir, reproducible.useCache = FALSE,
+                reproducible.overwrite = TRUE)
+  on.exit(options(oo), add = TRUE)
+
+  # The reference downloads double as the availability check
+  refs <- lapply(names(urls), function(tn) {
+    f <- file.path(refDir, paste0(tn, ".csv"))
+    ok <- tryCatch({suppressWarnings(utils::download.file(urls[[tn]], f, quiet = TRUE)); TRUE},
+                   error = function(e) FALSE)
+    if (ok) utils::read.csv(f, stringsAsFactors = FALSE) else NULL
+  })
+  names(refs) <- names(urls)
+  if (any(vapply(refs, is.null, logical(1)))) testthat::skip("nfi.nfis.org is unreachable")
+
+  for (tn in names(urls)) {
+    ref <- refs[[tn]]
+    .pkgEnv[[paste0(".boudewyn_", tn)]] <- NULL
+    got <- suppressMessages(loadBoudewynTable(tn, dir = dest))
+    expect_identical(got, ref)
+    expect_true(file.exists(file.path(dest, basename(urls[[tn]]))))
+  }
+  # prepInputs' shared-input-folder mechanism applied: both files sit in the input path
+  expect_true(all(file.exists(file.path(inDir, basename(urls)))))
+})
