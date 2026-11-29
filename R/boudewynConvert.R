@@ -73,14 +73,15 @@ loadBoudewynTable <- function(table_name, dir = NULL) {
   if (is.na(localPath) || !file.exists(localPath)) {
     # Fall back: fetch through prepInputs, so reproducible's input-path mechanism applies
     # (a shared input folder is reused, a download is checksummed). prepInputs keeps the
-    # file's name at the source, so the table is read from that name.
+    # file's name at the source, so a fresh fetch is saved as appendix2_<table>.csv, while
+    # pre-downloaded boudewyn_<table>.csv files are still found first by the search above.
     dir.create(dlDir, showWarnings = FALSE, recursive = TRUE)
     localPath <- file.path(dlDir, basename(url))
     tryCatch(
       reproducible::prepInputs(url = url, destinationPath = dlDir,
                                targetFile = basename(url), fun = NA),
-      error = function(e) stop("Failed to download Boudewyn ", table_name,
-                               " from NFIS. Check internet connection.\nURL: ", url)
+      error = function(e) stop("Failed to fetch Boudewyn ", table_name, " from NFIS: ",
+                               conditionMessage(e), "\nURL: ", url)
     )
   }
 

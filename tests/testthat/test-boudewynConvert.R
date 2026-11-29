@@ -105,19 +105,8 @@ test_that("LandR's merged BC spruce group Pice_eng_gla has a lookup entry", {
 
 # ── Boudewyn tables are fetched through prepInputs ──────────────────────────
 
-skip_if_nfis_unreachable <- function() {
-  testthat::skip_if_not_installed("reproducible")
-  ok <- tryCatch({
-    suppressWarnings(utils::download.file(
-      "https://nfi.nfis.org/resources/biomass_models/appendix2_table3.csv",
-      tempfile(), quiet = TRUE))
-    TRUE
-  }, error = function(e) FALSE)
-  if (!ok) testthat::skip("nfi.nfis.org is unreachable")
-}
-
 test_that("loadBoudewynTable downloads through prepInputs and parses the same table", {
-  skip_if_nfis_unreachable()
+  testthat::skip_if_not_installed("reproducible")
   slots <- c(".boudewyn_table3", ".boudewyn_table6_tb")
   orig <- mget(slots, envir = .pkgEnv, ifnotfound = list(NULL))
   on.exit(for (s in slots) .pkgEnv[[s]] <- orig[[s]])
@@ -133,14 +122,23 @@ test_that("loadBoudewynTable downloads through prepInputs and parses the same ta
                 reproducible.overwrite = TRUE)
   on.exit(options(oo), add = TRUE)
 
+  # The reference downloads double as the availability check
+  refs <- lapply(names(urls), function(tn) {
+    f <- file.path(refDir, paste0(tn, ".csv"))
+    ok <- tryCatch({suppressWarnings(utils::download.file(urls[[tn]], f, quiet = TRUE)); TRUE},
+                   error = function(e) FALSE)
+    if (ok) utils::read.csv(f, stringsAsFactors = FALSE) else NULL
+  })
+  names(refs) <- names(urls)
+  if (any(vapply(refs, is.null, logical(1)))) testthat::skip("nfi.nfis.org is unreachable")
+
   for (tn in names(urls)) {
-    utils::download.file(urls[[tn]], file.path(refDir, "ref.csv"), quiet = TRUE)
-    ref <- utils::read.csv(file.path(refDir, "ref.csv"), stringsAsFactors = FALSE)
+    ref <- refs[[tn]]
     .pkgEnv[[paste0(".boudewyn_", tn)]] <- NULL
     got <- suppressMessages(loadBoudewynTable(tn, dir = dest))
     expect_identical(got, ref)
     expect_true(file.exists(file.path(dest, basename(urls[[tn]]))))
   }
-  # prepInputs' shared-input-folder mechanism applied: a copy sits in the input path
-  expect_true(any(file.exists(file.path(inDir, "appendix2_table3.csv"))))
+  # prepInputs' shared-input-folder mechanism applied: both files sit in the input path
+  expect_true(all(file.exists(file.path(inDir, basename(urls)))))
 })
