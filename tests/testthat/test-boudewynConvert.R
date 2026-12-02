@@ -103,6 +103,13 @@ test_that("LandR's merged BC spruce group Pice_eng_gla has a lookup entry", {
   expect_identical(lookupBoudewynKeys("Pice_eng_gla", juris_id = "BC")$canfi_species, 105L)
 })
 
+test_that("western redcedar and western hemlock have lookup entries", {
+  skip_if_no_lookup()
+  ## both are in LandR's species list of southern and coastal BC units
+  expect_identical(lookupBoudewynKeys("Thuj_pli", juris_id = "BC")$canfi_species, 702L)
+  expect_identical(lookupBoudewynKeys("Tsug_het", juris_id = "BC")$canfi_species, 402L)
+})
+
 # ── Boudewyn tables are fetched through prepInputs ──────────────────────────
 
 test_that("loadBoudewynTable downloads through prepInputs and parses the same table", {
