@@ -10,7 +10,7 @@ defineModule(sim, list(
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
-  reqdPkgs    = list("data.table", "terra"),
+  reqdPkgs    = list("data.table", "terra", "reproducible"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
                     "Maximum stand age for yield curve simulation"),
@@ -33,14 +33,16 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   switch(eventType,
     init = {
       # source helper files
-      .sourceHelper <- function(f) source(file.path(modulePath(sim), currentModule(sim), "R", f))
+      ## this module's folder: the module path may hold several folders (moduleDir(), R/moduleDir.R)
+      dir <- moduleDir(modulePath(sim), currentModule(sim))
+      .sourceHelper <- function(f) source(file.path(dir, "R", f))
       .sourceHelper("siteQuality.R")
       .sourceHelper("curveCache.R")
       .sourceHelper("boudewynConvert.R")
       .sourceHelper("simStand.R")
       # Read the species -> Boudewyn lookup from this module's data/, and the Boudewyn tables from
       # inputPath(sim), wherever R was started: cached curves' inputsKey needs both every period
-      loadSpeciesLookup(file.path(modulePath(sim), currentModule(sim), "data", "species_boudewyn_lookup.csv"))
+      loadSpeciesLookup(file.path(dir, "data", "species_boudewyn_lookup.csv"))
       for (tbl in c("table3", "table6_tb")) loadBoudewynTable(tbl, dir = inputPath(sim))
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
