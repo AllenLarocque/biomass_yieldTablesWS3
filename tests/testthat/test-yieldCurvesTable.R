@@ -42,3 +42,11 @@ test_that("biomass is B_gm2 / 100 (Mg/ha), NA kept", {
 test_that("an empty list gives newYieldCurves()", {
   expect_identical(ws3CurvesToYieldCurves(list(), "BC"), integrationSchemas::newYieldCurves())
 })
+
+test_that("utilisation uses each curve's own jurisdiction from its inputsKey", {
+  cv <- fixtureCurves()
+  attr(cv[[1]], "inputsKey") <- "v2|longevity=0x1p+7|canfi=1|juris=BC|ecozone=9|minMerchAge=0xfp+0"
+  x <- ws3CurvesToYieldCurves(cv, "AB")
+  expect_equal(unique(x$utilisation[x$curveID == names(cv)[1]]), "CanFI/BC")
+  expect_equal(unique(x$utilisation[x$curveID == names(cv)[2]]), "CanFI/AB")  # no inputsKey: fallback
+})

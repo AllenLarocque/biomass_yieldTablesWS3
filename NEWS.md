@@ -11,7 +11,8 @@
 ## Changes
 
 * `binSiteQuality()` now comes from `integrationSchemas` (same signature and behaviour); the
-  module's copy `R/siteQuality.R` and its test are removed (the test moved to the package).
+  module's copy `R/siteQuality.R` is removed. Its tests stay here (`test-siteQuality.R`), now calling
+  `integrationSchemas::binSiteQuality()`, so the bin edges remain tested against this module's data.
 
 # biomass_yieldTablesWS3 0.2.0
 
