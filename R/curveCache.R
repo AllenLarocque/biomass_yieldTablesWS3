@@ -47,10 +47,31 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
          "|maxSimAge=", hex(as.integer(maxSimAge)),
          "|canfi=", boudKeys$canfi_species, "|juris=", boudKeys$juris_id, "|ecozone=", boudKeys$ecozone,
          "|minMerchAge=", hex(as.integer(minMerchAge)),
-         paste0("|", names(coefs), "=", vapply(coefs, function(row) {
-           num <- vapply(row, is.numeric, logical(1))
-           paste(vapply(row[, num, with = FALSE], hex, ""), collapse = ",")
+         paste0("|", names(.boudewynKeyFields), "=", vapply(names(.boudewynKeyFields), function(tn) {
+           row <- coefs[[tn]]
+           paste0(.boudewynKeyFields[[tn]], ":", vapply(.boudewynKeyFields[[tn]], function(f)
+             if (f %in% names(row)) hex(row[[f]]) else "absent", ""), collapse = ",")
          }, ""), collapse = ""))
+}
+
+# The Boudewyn fields the conversion reads, by table, in a fixed order: the cache key encodes them by
+# name, so swapped columns or edited coefficients change it, and metadata (plot counts, RMSE) does not
+.boudewynKeyFields <- list(
+  table3 = c("a", "b", "volm"),
+  table4 = c("a", "b", "k", "cap", "volm"),
+  table5 = c("a", "b", "k", "cap", "volm"),
+  table6 = c("a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3"),
+  table7 = c("vol_min", "vol_max", "p_sw_low", "p_sb_low", "p_br_low", "p_fl_low",
+             "p_sw_high", "p_sb_high", "p_br_high", "p_fl_high"))
+
+# dropObsoleteCurves(): keep only cached curves built by the current curve algorithm version, so a
+# planner that loads every cached curve never sees one built by older code
+dropObsoleteCurves <- function(cache) {
+  prefix <- paste0("v", .curveAlgorithmVersion, "|")
+  keep <- vapply(cache, function(cv) {
+    ik <- attr(cv, "inputsKey"); !is.null(ik) && startsWith(ik, prefix)
+  }, logical(1))
+  cache[keep]
 }
 
 # staleDevTypes(): dev type keys whose curve must be (re)built: not cached, or cached from

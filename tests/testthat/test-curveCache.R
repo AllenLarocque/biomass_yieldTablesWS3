@@ -203,3 +203,35 @@ test_that("curveInputsKey changes with minMerchAge", {
                         minMerchAge = 10L)
   expect_false(identical(k15, k10))
 })
+
+test_that("dropObsoleteCurves removes curves built by another curve algorithm version", {
+  cur <- function(key) structure(data.frame(age = 0:2, vol_m3ha = c(0, 1, 2)), inputsKey = key)
+  cache <- list(a = cur(paste0("v", .curveAlgorithmVersion, "|x")), b = cur("v1|x"),
+                c = data.frame(age = 0:2, vol_m3ha = 0))       # no inputsKey: built before keys existed
+  kept <- dropObsoleteCurves(cache)
+  expect_named(kept, "a")
+})
+
+test_that("curveInputsKey changes when a Table 5 coefficient changes, not when a count does", {
+  skip_if_no_boudewyn()
+  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
+  bk <- mock_boudKeys()
+  edit <- function(tbl, rowFun, col, f) {
+    slot <- paste0(".boudewyn_", tbl); orig <- loadBoudewynTable(tbl)
+    on.exit(.pkgEnv[[slot]] <- orig)
+    e <- orig; r <- rowFun(e); e[r, col] <- f(e[r, col]); .pkgEnv[[slot]] <- e
+    curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)
+  }
+  t3row <- function(e) which(e$canfi_species == bk$canfi_species & e$juris_id == bk$juris_id & e$ecozone == bk$ecozone)[1]
+  co <- boudewynCoefficients(bk$canfi_species, bk$juris_id, bk$ecozone)
+  t5row <- function(e) which(e$genus == co$table5$genus & e$juris_id == co$table5$juris_id & e$ecozone == co$table5$ecozone)[1]
+  expect_false(identical(base, edit("table5", t5row, "k", function(x) x * 1.01)))
+  expect_identical(base, edit("table3", t3row, "count", function(x) x + 1))
+  # swapped coefficient columns change the key (fields are encoded by name)
+  swap <- function() {
+    slot <- ".boudewyn_table3"; orig <- loadBoudewynTable("table3"); on.exit(.pkgEnv[[slot]] <- orig)
+    e <- orig; names(e)[match(c("a", "b"), names(e))] <- c("b", "a"); .pkgEnv[[slot]] <- e
+    curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)
+  }
+  expect_false(identical(base, swap()))
+})

@@ -68,7 +68,8 @@ mock_cohortData <- function() {
 #' Skip if Boudewyn CSV files are absent from project inputs/
 skip_if_no_boudewyn <- function() {
   wd <- Sys.getenv("TESTTHAT_WD")
-  if (!all(file.exists(file.path(wd, "inputs", paste0("boudewyn_table", 3:7, ".csv"))))) {
+  has <- function(n) any(file.exists(file.path(wd, "inputs", paste0(c("boudewyn_table", "appendix2_table"), n, ".csv"))))
+  if (!all(vapply(3:7, has, logical(1)))) {
     testthat::skip(
       "Boudewyn CSVs not found in inputs/ — run a full simulation first to cache them"
     )

@@ -134,8 +134,10 @@ test_that("the old 6_tb + inverse Table 3 route overstated volume by more than 4
   p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
   B    <- CBMutils::m3ToAGB(100, p)   # t/ha of a stand with 100 m3/ha merchantable volume
   # the module's former conversion, kept here only as the regression reference
-  t6 <- utils::read.csv(file.path(Sys.getenv("TESTTHAT_WD"), "inputs", "boudewyn_table6_tb.csv"),
-                        strip.white = TRUE)
+  f6 <- file.path(Sys.getenv("TESTTHAT_WD"), "inputs", c("boudewyn_table6_tb.csv", "appendix2_table6_tb.csv"))
+  f6 <- f6[file.exists(f6)][1]
+  skip_if(is.na(f6), "Table 6_tb (the old route's table) not in inputs/")
+  t6 <- utils::read.csv(f6, strip.white = TRUE)
   names(t6) <- trimws(names(t6))
   r  <- t6[t6$canfi_spec == keys$canfi_species & t6$juris_id == keys$juris_id & t6$ecozone == keys$ecozone, ][1, ]
   l  <- log(B + 5)
@@ -230,4 +232,41 @@ test_that("boudewynBiomassToVol keeps the smallest volume where an ambiguous ran
   inv  <- CBMutils::AGBtoM3(B, p)
   expect_equal(res$vol_m3ha, inv$vol, tolerance = 1e-9)
   expect_true(all(res$lowConfidence[inv$ambiguous]))
+})
+
+wsVol <- function(B, age = seq_along(B) + 39L, minMerchAge = 15L) {
+  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")
+  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
+  list(res = suppressWarnings(boudewynBiomassToVol(data.frame(age = age, B_gm2 = B * 100), keys$canfi_species,
+                                                   keys$juris_id, keys$ecozone, minMerchAge = minMerchAge)),
+       inv = CBMutils::AGBtoM3(B, p))
+}
+
+test_that("interpolation does not anchor on ages forced to 0 and stays within the matching volumes", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  x <- wsVol(c(59, 60.5, 61, 63), age = 14:17)               # age 14 forced to 0 by minMerchAge
+  amb <- x$inv$ambiguous & (14:17) >= 15
+  expect_true(all(x$res$vol_m3ha[amb] >= x$inv$vol[amb] - 1e-9))
+  expect_true(all(x$res$vol_m3ha[amb] <= x$inv$volMax[amb] + 1e-9))
+})
+
+test_that("a stand that declines back into an ambiguous range at the end keeps the nearer root", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  x <- wsVol(c(59, 63, 70, 63, 62))                          # ends inside the band, coming from above
+  n <- 5
+  expect_true(x$inv$ambiguous[n])
+  expect_equal(x$res$vol_m3ha[n], x$inv$volMax[n], tolerance = 1e-9)
+  expect_true(x$res$lowConfidence[n])
+})
+
+test_that("missing biomass does not erase neighbouring estimates", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  x <- wsVol(c(59, 60.5, 61, NA, 63))
+  expect_false(anyNA(x$res$vol_m3ha))
+  expect_true(all(x$res$vol_m3ha[2:3] >= x$inv$vol[2:3] - 1e-9 & x$res$vol_m3ha[2:3] <= x$inv$volMax[2:3] + 1e-9))
+  expect_equal(x$res$vol_m3ha[4], 0)                         # unresolved volume: 0, flagged
+  expect_true(x$res$lowConfidence[4])
 })

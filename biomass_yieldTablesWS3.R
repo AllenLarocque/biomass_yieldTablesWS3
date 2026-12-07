@@ -51,7 +51,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       for (tbl in paste0("table", 3:7)) loadBoudewynTable(tbl, dir = inputPath(sim))
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
-      sim$ws3YieldCurves <- loadCurveCache(cachePath)
+      sim$ws3YieldCurves <- dropObsoleteCurves(loadCurveCache(cachePath))
 
       sim <- scheduleEvent(sim, start(sim), "biomass_yieldTablesWS3", "updateCurves",
                            eventPriority = 1)   # priority 1 = runs before ws3Plan (priority 2)

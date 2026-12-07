@@ -18,8 +18,19 @@
 ## New
 
 * Parameter `minMerchAge` (default 15): volume is 0 below this age.
-* Yield curves carry a `lowConfidence` column: volume below the Table 7 `vol_min`, or one of
-  several volumes with the same biomass.
+* Where biomass matches several volumes (an ambiguous range of Boudewyn's forward curve), volume is
+  interpolated along age between the neighbouring unambiguous ages (ages forced to 0 by
+  `minMerchAge` or with missing biomass do not anchor); with one neighbour, its volume is carried;
+  with none, the smallest matching volume is kept; always within the matching volumes.
+* Yield curves carry a `lowConfidence` column: ambiguous biomass, outside the Boudewyn models' data
+  range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass.
+* Cached curves built by an older curve algorithm are dropped when the cache is loaded, so a planner
+  never sees them.
+* The cache key encodes the Boudewyn fields the conversion reads, by name: plot counts and RMSE no
+  longer rebuild curves; swapped columns do.
+* Missing or unreachable biomass gives volume 0, flagged, with a warning.
+* Boudewyn tables are found under either name, `boudewyn_<table>.csv` or the source's
+  `appendix2_<table>.csv`.
 
 ## Dependencies
 

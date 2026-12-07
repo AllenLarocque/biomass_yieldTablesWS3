@@ -64,9 +64,12 @@ loadBoudewynTable <- function(table_name, dir = NULL) {
   # An explicit dir is the only place looked in, so the working directory cannot mix in another
   # project's tables
   dlDir <- if (is.null(dir)) "inputs" else dir
-  candidates <- if (!is.null(dir)) file.path(dir, fname) else c(
-    file.path("inputs", fname),
-    file.path(Sys.getenv("TESTTHAT_WD"), "inputs", fname)
+  # either name: boudewyn_<table>.csv (pre-downloaded) or the source's appendix2_<table>.csv (as
+  # prepInputs saves it)
+  fnames <- c(fname, basename(url))
+  candidates <- if (!is.null(dir)) file.path(dir, fnames) else c(
+    file.path("inputs", fnames),
+    file.path(Sys.getenv("TESTTHAT_WD"), "inputs", fnames)
   )
   localPath <- candidates[file.exists(candidates)][1]
 
@@ -106,31 +109,44 @@ boudewynCoefficients <- function(canfi_species, juris_id, ecozone) {
 # The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7;
 # CBMutils::AGBtoM3()). Where biomass matches several volumes (an ambiguous range of the forward
 # curve), biomass alone cannot decide: the volume is interpolated along age between the
-# neighbouring unambiguous ages, or, where the trajectory does not leave the range, the smallest
-# matching volume is kept. Below minMerchAge the volume is 0: biomass says nothing about
+# neighbouring unambiguous ages (an age forced to 0 by minMerchAge, or with missing biomass, is not
+# an anchor); with an anchor on one side only, that anchor's volume is carried; with none, the
+# smallest matching volume is kept. Every estimate stays between the smallest and largest volume
+# that match its biomass. Missing or unreachable biomass gives volume 0, flagged. Below minMerchAge the volume is 0: biomass says nothing about
 # merchantable volume before trees reach merchantable size.
 # lowConfidence: ambiguous, or outside the data range of the Boudewyn models (Table 7 vol_min,
 # Table 3 volm).
 boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L) {
   params <- boudewynCoefficients(canfi_species, juris_id, ecozone)
   inv <- CBMutils::AGBtoM3(ageB$B_gm2 / 100, params)   # g/m2 -> t/ha
-  vol <- inv$vol
   young <- ageB$age < minMerchAge
+  vol <- inv$vol
   vol[young] <- 0
   amb <- (inv$ambiguous & !young) %in% TRUE
+  anchor <- !young & !amb & is.finite(vol)            # unambiguous volumes that may anchor
   if (any(amb)) {
     ord <- order(ageB$age)
-    a <- ageB$age[ord]; v <- vol[ord]; m <- amb[ord]
+    a <- ageB$age[ord]; v <- vol[ord]; m <- amb[ord]; an <- anchor[ord]
+    lo0 <- inv$vol[ord]; hi0 <- inv$volMax[ord]
     runs <- rle(m); ends <- cumsum(runs$lengths); starts <- ends - runs$lengths + 1L
     for (r in which(runs$values)) {
-      lo <- starts[r] - 1L; hi <- ends[r] + 1L
-      if (lo >= 1L && hi <= length(a)) {
-        idx <- starts[r]:ends[r]
-        v[idx] <- v[lo] + (v[hi] - v[lo]) * (a[idx] - a[lo]) / (a[hi] - a[lo])
-      }
+      idx <- starts[r]:ends[r]
+      L <- starts[r] - 1L; R <- ends[r] + 1L
+      hasL <- L >= 1L && an[L]; hasR <- R <= length(a) && an[R]
+      est <- if (hasL && hasR) v[L] + (v[R] - v[L]) * (a[idx] - a[L]) / (a[R] - a[L])
+             else if (hasL) rep(v[L], length(idx)) else if (hasR) rep(v[R], length(idx))
+             else lo0[idx]
+      # keep each estimate between the smallest and largest volume matching its biomass
+      v[idx] <- pmin(pmax(est, lo0[idx]), hi0[idx])
     }
     vol[ord] <- v
   }
+  unresolved <- is.na(vol)
+  if (any(unresolved)) {
+    warning("boudewynBiomassToVol: ", sum(unresolved), " age(s) with missing or unreachable biomass; ",
+            "volume set to 0 and flagged low confidence")
+    vol[unresolved] <- 0
+  }
   data.frame(age = ageB$age, vol_m3ha = pmax(0, vol),
-             lowConfidence = (inv$lowConfidence & !young & vol > 0) %in% TRUE)
+             lowConfidence = (inv$lowConfidence & !young & vol > 0) %in% TRUE | unresolved)
 }

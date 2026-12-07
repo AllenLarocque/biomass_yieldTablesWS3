@@ -41,9 +41,11 @@ inverse (this module):
   LandR B (g/m²) ÷ 100 → t/ha → CBMutils::AGBtoM3() → merch. volume (m³/ha)
 ```
 
-- Where the forward curve falls over a range of volume, one biomass matches several volumes; the
-  smallest is used (never overstates) and the curve's `lowConfidence` column is `TRUE`, as it is
-  below the Table 7 minimum volume.
+- Where the forward curve falls over a range of volume, one biomass matches several volumes.
+  Biomass alone cannot decide, so stand age is used: volume is interpolated along age between the
+  neighbouring unambiguous ages; with a neighbour on one side only, its volume is carried; with
+  none, the smallest matching volume is kept. Every value stays between the smallest and largest
+  volume matching its biomass, and `lowConfidence` is `TRUE`.
 - The expansion factors of equations 2 and 3 are held at 1 or more (else non-merchantable
   stemwood can turn negative at high volume and biomass fall as volume rises).
 - Below `minMerchAge` (default 15 years) volume is 0.
@@ -69,7 +71,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 
 | Object | Class | Description |
 |---|---|---|
-| `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)` |
+| `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)`; `lowConfidence`: ambiguous biomass, outside the Boudewyn models' data range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass |
 
 ### Parameters
 
