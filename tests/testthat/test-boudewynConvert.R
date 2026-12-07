@@ -263,6 +263,7 @@ test_that("minMerchAge is validated", {
   skip_if_no_lookup()
   skip_if_no_boudewyn()
   expect_error(wsVol(c(59, 63), minMerchAge = NA))
+})
 
 # ── jurisdiction and ecozone as module parameters ───────────────────────────
 
