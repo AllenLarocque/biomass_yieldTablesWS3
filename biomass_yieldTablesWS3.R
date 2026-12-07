@@ -12,7 +12,7 @@ defineModule(sim, list(
   documentation = list(),
   reqdPkgs    = list("data.table", "terra", "reproducible",
                      "AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906",
-                     "AllenLarocque/integrationSchemas@01338509071db53fe0e07d57b9ca8772f06f9ada (>= 0.4.2)"),
+                     "AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a (>= 0.5.0)"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
                     "Maximum stand age for yield curve simulation"),
