@@ -97,3 +97,43 @@ saveCurveCache <- function(ws3YieldCurves, cachePath) {
   saveRDS(ws3YieldCurves, cachePath)
   invisible(cachePath)
 }
+
+# eligibleCurves(): the cached curves that may be published in the shared yieldCurves table: those
+# whose attr(curve, "inputsKey") equals the key curveInputsKey() gives now for the curve's dev type
+# (species|site_quality|ecoregion, parsed from its name) under the current species, speciesEcoregion
+# and parameters. A curve cached under another configuration (jurisdiction, ecozone, maxSimAge,
+# minMerchAge, species traits, growth parameters) for a dev type absent from today's cohorts is left
+# out, so a planner cannot take it as an exact match. Curves that cannot be keyed now (a name not in
+# three parts, no species / speciesEcoregion / Boudewyn lookup row, or species or speciesEcoregion
+# not supplied yet) are left out too. The eligible curves keep their order in `cache`; when the
+# configuration has not changed, every curve built by the current algorithm is eligible.
+# The cache itself (sim$ws3YieldCurves) is not changed.
+eligibleCurves <- function(cache, species, speciesEcoregion, maxSimAge, jurisdiction, ecozone,
+                           minMerchAge = 15L) {
+  if (length(cache) == 0L) return(cache)
+  boudewynKeysForSpecies(character(0), jurisdiction, ecozone)   # checks the ecozone parameter
+  if (is.null(species) || is.null(speciesEcoregion)) return(cache[0])
+  boudKeys <- list()   # by species; NULL entry: no Boudewyn lookup row in this jurisdiction
+  inputsNow <- list()  # by species|ecoregion (site quality does not enter curveInputsKey)
+  keyNow <- function(sp, eco) {
+    id <- paste(sp, eco, sep = "|")
+    if (!id %in% names(inputsNow)) {
+      if (!sp %in% names(boudKeys))
+        boudKeys[sp] <<- list(tryCatch(boudewynKeysForSpecies(sp, jurisdiction, ecozone)[[sp]],
+                                       error = function(e) NULL))
+      inputsNow[id] <<- list(if (is.null(boudKeys[[sp]])) NA_character_ else
+        tryCatch(curveInputsKey(sp, eco, species, speciesEcoregion, maxSimAge, boudKeys[[sp]],
+                                minMerchAge = minMerchAge),
+                 error = function(e) NA_character_))
+    }
+    inputsNow[[id]]
+  }
+  keep <- vapply(names(cache), function(nm) {
+    ik <- attr(cache[[nm]], "inputsKey")
+    parts <- strsplit(nm, "|", fixed = TRUE)[[1]]
+    if (!is.character(ik) || length(ik) != 1L || is.na(ik) || length(parts) != 3L) return(FALSE)
+    now <- keyNow(parts[1], parts[3])
+    !is.na(now) && identical(ik, now)
+  }, logical(1), USE.NAMES = FALSE)
+  cache[keep]
+}

@@ -72,7 +72,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | Object | Class | Description |
 |---|---|---|
 | `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)`; `lowConfidence`: ambiguous biomass, outside the Boudewyn models' data range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass |
-| `yieldCurves` | `data.table` | The same curves in the shared `yieldCurves` schema (`integrationSchemas`): `curveID` = the dev type tuple string, `volume` = `vol_m3ha`, `biomass` = `B_gm2 / 100` (Mg/ha), `native = "biomass"`, `utilisation = "CanFI/<boudewynJurisdiction>"`, `volumeBasis = "unknown"`, plus `lowConfidence`. Set wherever `ws3YieldCurves` is; `ws3YieldCurves` is unchanged |
+| `yieldCurves` | `data.table` | The curves of `ws3YieldCurves` built from the current inputs and parameters (each curve's `inputsKey` equals the one computed now for its dev type; curves cached under another configuration, such as another jurisdiction, ecozone, `maxSimAge`, `minMerchAge` or species traits, are left out, in `ws3YieldCurves` order) in the shared `yieldCurves` schema (`integrationSchemas`): `curveID` = the dev type tuple string, `volume` = `vol_m3ha`, `biomass` = `B_gm2 / 100` (Mg/ha), `native = "biomass"`, `utilisation = "CanFI/<boudewynJurisdiction>"`, `volumeBasis = "unknown"`, plus `lowConfidence`. Set wherever `ws3YieldCurves` is; `ws3YieldCurves` is unchanged and still holds every cached curve |
 
 ### Parameters
 

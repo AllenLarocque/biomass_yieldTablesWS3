@@ -1,3 +1,22 @@
+# biomass_yieldTablesWS3 0.3.1
+
+## Bug fixes
+
+* `yieldCurves` now holds only the cached curves built from the current inputs and parameters:
+  each curve's `inputsKey` must equal the key `curveInputsKey()` gives now for its dev type
+  (species, ecoregion and Boudewyn keys from the current `species`, `speciesEcoregion`,
+  `boudewynJurisdiction`, `boudewynEcozone`, `maxSimAge` and `minMerchAge`). Before, every cached
+  curve was published, so a curve cached under another configuration (e.g. a BC curve after a
+  switch to AB) for a dev type absent from today's cohorts could be taken by a planner as an exact
+  match. Curves that cannot be keyed now (no species or speciesEcoregion row, no Boudewyn lookup
+  row) are left out. Eligible curves keep their `ws3YieldCurves` order. When the configuration has
+  not changed every cached curve is eligible, so the table is the same as in 0.3.0.
+  `ws3YieldCurves` is unchanged and still holds every cached curve. At init, before `species` and
+  `speciesEcoregion` are supplied, `yieldCurves` is empty; the `updateCurves` event at the start
+  year fills it before any planner runs.
+* Needs `integrationSchemas` (>= 0.4.2, pinned to commit 0133850), whose `validateYieldCurves()`
+  rejects non-finite values and empty curve IDs.
+
 # biomass_yieldTablesWS3 0.3.0
 
 ## New
