@@ -5,13 +5,14 @@ defineModule(sim, list(
   keywords    = c("LandR", "WS3", "yield curves", "Boudewyn"),
   authors     = person("Allen", "Larocque"),
   childModules = character(0),
-  version     = list(biomass_yieldTablesWS3 = "0.2.0"),
+  version     = list(biomass_yieldTablesWS3 = "0.3.0"),
   timeframe   = as.POSIXlt(c(NA, NA)),
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
   reqdPkgs    = list("data.table", "terra", "reproducible",
-                     "AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906"),
+                     "AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906",
+                     "AllenLarocque/integrationSchemas@bae4783faeea98661b6e121f15d5a71e910a0be8 (>= 0.4.1)"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
                     "Maximum stand age for yield curve simulation"),
@@ -36,7 +37,10 @@ defineModule(sim, list(
   ),
   outputObjects = bindrows(
     createsOutput("ws3YieldCurves", "list",
-                  "Named list of yield curves keyed by dev type tuple string")
+                  "Named list of yield curves keyed by dev type tuple string"),
+    createsOutput("yieldCurves", "data.table",
+                  paste("The same curves as the shared yieldCurves table (integrationSchemas):",
+                        "curveID = dev type tuple string, volume m3/ha, biomass Mg/ha, plus lowConfidence"))
   )
 ))
 
@@ -47,7 +51,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       ## this module's folder: the module path may hold several folders (moduleDir(), R/moduleDir.R)
       dir <- moduleDir(modulePath(sim), currentModule(sim))
       .sourceHelper <- function(f) source(file.path(dir, "R", f))
-      .sourceHelper("siteQuality.R")
+      .sourceHelper("yieldCurvesTable.R")
       .sourceHelper("curveCache.R")
       .sourceHelper("boudewynConvert.R")
       .sourceHelper("simStand.R")
@@ -58,6 +62,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
       sim$ws3YieldCurves <- dropObsoleteCurves(loadCurveCache(cachePath))
+      sim$yieldCurves <- ws3CurvesToYieldCurves(sim$ws3YieldCurves, P(sim)$boudewynJurisdiction)
 
       sim <- scheduleEvent(sim, start(sim), "biomass_yieldTablesWS3", "updateCurves",
                            eventPriority = 1)   # priority 1 = runs before ws3Plan (priority 2)
@@ -78,7 +83,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
                                           by = speciesCode]
 
   # 2. Bin site quality
-  cd <- binSiteQuality(sim$cohortData, sim$speciesEcoregion, speciesMaxANPP,
+  cd <- integrationSchemas::binSiteQuality(sim$cohortData, sim$speciesEcoregion, speciesMaxANPP,
                        bins = P(sim)$siteQualityBins)
 
   # 3. Extract unique dev type tuples
@@ -134,5 +139,6 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   } else {
     message("biomass_yieldTablesWS3: all dev type curves already cached")
   }
+  sim$yieldCurves <- ws3CurvesToYieldCurves(sim$ws3YieldCurves, P(sim)$boudewynJurisdiction)
   sim
 }
