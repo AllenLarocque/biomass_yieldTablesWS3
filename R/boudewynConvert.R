@@ -103,16 +103,34 @@ boudewynCoefficients <- function(canfi_species, juris_id, ecozone) {
 # boudewynBiomassToVol(): merchantable volume curve from a single-species biomass trajectory.
 # Input:  ageB, data.frame(age, B_gm2), B_gm2 total above ground biomass (g/m2)
 # Output: data.frame(age, vol_m3ha, lowConfidence)
-# The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7),
-# smallest root where several volumes give the same biomass. Below minMerchAge the volume is 0:
-# biomass says nothing about merchantable volume before trees reach merchantable size.
-# lowConfidence: below the Table 7 vol_min, or one of several volumes with the same biomass.
+# The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7;
+# CBMutils::AGBtoM3()). Where biomass matches several volumes (an ambiguous range of the forward
+# curve), biomass alone cannot decide: the volume is interpolated along age between the
+# neighbouring unambiguous ages, or, where the trajectory does not leave the range, the smallest
+# matching volume is kept. Below minMerchAge the volume is 0: biomass says nothing about
+# merchantable volume before trees reach merchantable size.
+# lowConfidence: ambiguous, or outside the data range of the Boudewyn models (Table 7 vol_min,
+# Table 3 volm).
 boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L) {
   params <- boudewynCoefficients(canfi_species, juris_id, ecozone)
   inv <- CBMutils::AGBtoM3(ageB$B_gm2 / 100, params)   # g/m2 -> t/ha
   vol <- inv$vol
   young <- ageB$age < minMerchAge
   vol[young] <- 0
+  amb <- (inv$ambiguous & !young) %in% TRUE
+  if (any(amb)) {
+    ord <- order(ageB$age)
+    a <- ageB$age[ord]; v <- vol[ord]; m <- amb[ord]
+    runs <- rle(m); ends <- cumsum(runs$lengths); starts <- ends - runs$lengths + 1L
+    for (r in which(runs$values)) {
+      lo <- starts[r] - 1L; hi <- ends[r] + 1L
+      if (lo >= 1L && hi <= length(a)) {
+        idx <- starts[r]:ends[r]
+        v[idx] <- v[lo] + (v[hi] - v[lo]) * (a[idx] - a[lo]) / (a[hi] - a[lo])
+      }
+    }
+    vol[ord] <- v
+  }
   data.frame(age = ageB$age, vol_m3ha = pmax(0, vol),
-             lowConfidence = inv$lowConfidence & !young & vol > 0)
+             lowConfidence = (inv$lowConfidence & !young & vol > 0) %in% TRUE)
 }

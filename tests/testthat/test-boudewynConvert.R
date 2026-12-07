@@ -199,3 +199,35 @@ test_that("loadBoudewynTable downloads through prepInputs and parses the same ta
   # prepInputs' shared-input-folder mechanism applied: both files sit in the input path
   expect_true(all(file.exists(file.path(inDir, basename(urls)))))
 })
+
+test_that("boudewynBiomassToVol interpolates along age across an ambiguous biomass range", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")   # white spruce: 60.25-62.21 t/ha is ambiguous
+  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
+  B    <- c(50, 59, 60.5, 61, 61.5, 62, 63, 70)             # t/ha, rising through the band
+  ageB <- data.frame(age = 40:47, B_gm2 = B * 100)
+  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
+  inv  <- CBMutils::AGBtoM3(B, p)
+  amb  <- inv$ambiguous
+  expect_true(any(amb) && !amb[2] && !amb[7])
+  # ambiguous ages lie on the straight line between the neighbouring unambiguous ages
+  expected <- approx(ageB$age[!amb], inv$vol[!amb], xout = ageB$age[amb])$y
+  expect_equal(res$vol_m3ha[amb], expected, tolerance = 1e-9)
+  expect_true(all(diff(res$vol_m3ha) > 0))
+  expect_true(all(res$lowConfidence[amb]))
+  expect_equal(res$vol_m3ha[!amb], inv$vol[!amb], tolerance = 1e-9)
+})
+
+test_that("boudewynBiomassToVol keeps the smallest volume where an ambiguous range is not left", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")
+  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
+  B    <- c(50, 59, 60.5, 61, 61.5)                         # ends inside the band
+  ageB <- data.frame(age = 40:44, B_gm2 = B * 100)
+  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
+  inv  <- CBMutils::AGBtoM3(B, p)
+  expect_equal(res$vol_m3ha, inv$vol, tolerance = 1e-9)
+  expect_true(all(res$lowConfidence[inv$ambiguous]))
+})
