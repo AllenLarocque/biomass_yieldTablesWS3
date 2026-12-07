@@ -46,6 +46,10 @@ lookupBoudewynKeys <- function(speciesCode, juris_id, ecozone = NULL) {
 # boudewynKeysForSpecies(): lookupBoudewynKeys() for each species, with the module's jurisdiction
 # and ecozone parameters (ecozone NA: the lookup's ecozone_default). Named by species.
 boudewynKeysForSpecies <- function(speciesCodes, jurisdiction, ecozone) {
+  if (length(ecozone) > 1 || (length(ecozone) == 1 && !is.na(ecozone) &&
+      !(is.numeric(ecozone) && ecozone == round(ecozone)))) {
+    stop("boudewynEcozone must be a single whole number or NA")
+  }
   ez <- if (length(ecozone) == 0 || is.na(ecozone)) NULL else as.integer(ecozone)
   lapply(setNames(nm = unique(as.character(speciesCodes))),
          lookupBoudewynKeys, juris_id = jurisdiction, ecozone = ez)

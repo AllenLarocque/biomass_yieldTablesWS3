@@ -292,3 +292,13 @@ test_that("an empty ecozone gives the default keys, and a changed ecozone makes 
   expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in9, cache), character(0))
   expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in14, cache), "Pice_mar|med|ECO_1")
 })
+
+test_that("boudewynKeysForSpecies matches the former hard-coded lookup and validates the ecozone", {
+  skip_if_no_lookup()
+  sp <- c("Pice_mar", "Pinu_con", "Popu_tre")
+  old <- lapply(setNames(nm = sp), lookupBoudewynKeys, juris_id = "BC")
+  for (ez in list(NA_integer_, NULL, integer(0))) expect_identical(boudewynKeysForSpecies(sp, "BC", ez), old)
+  expect_error(boudewynKeysForSpecies(sp, "BC", c(9L, 14L)), "boudewynEcozone")
+  expect_error(boudewynKeysForSpecies(sp, "BC", 14.7), "boudewynEcozone")
+  expect_error(boudewynKeysForSpecies(sp, "BC", "abc"), "boudewynEcozone")
+})
