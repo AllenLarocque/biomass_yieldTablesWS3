@@ -81,6 +81,8 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | `maxSimAge` | `300` | Maximum stand age simulated for yield curves |
 | `siteQualityBins` | `c(0.33, 0.67)` | Thresholds for low/med/high site quality bins |
 | `minMerchAge` | `15` | Stand age below which merchantable volume is 0 |
+| `boudewynJurisdiction` | `"BC"` | Province/territory of the Boudewyn parameters |
+| `boudewynEcozone` | `NA` | Ecozone of the Boudewyn parameters; `NA` = the species lookup's default |
 
 ### Events
 

@@ -264,3 +264,41 @@ test_that("minMerchAge is validated", {
   skip_if_no_boudewyn()
   expect_error(wsVol(c(59, 63), minMerchAge = NA))
 })
+
+# ── jurisdiction and ecozone as module parameters ───────────────────────────
+
+test_that("boudewynKeysForSpecies uses the lookup's ecozone by default and the given one otherwise", {
+  skip_if_no_lookup()
+  def <- boudewynKeysForSpecies(c("Pice_mar", "Pinu_con"), jurisdiction = "BC", ecozone = NA_integer_)
+  expect_named(def, c("Pice_mar", "Pinu_con"))
+  expect_identical(def$Pice_mar, lookupBoudewynKeys("Pice_mar", juris_id = "BC"))
+  ez14 <- boudewynKeysForSpecies(c("Pice_mar", "Pinu_con"), jurisdiction = "BC", ecozone = 14L)
+  expect_identical(ez14$Pinu_con$ecozone, 14L)
+  expect_identical(ez14$Pinu_con$juris_id, "BC")
+  expect_error(boudewynKeysForSpecies("Pice_mar", jurisdiction = "AB", ecozone = NA_integer_),
+               "No Boudewyn lookup")
+})
+
+test_that("an empty ecozone gives the default keys, and a changed ecozone makes cached curves stale", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  expect_identical(boudewynKeysForSpecies("Pice_mar", "BC", integer(0)),
+                   boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_))
+  k9  <- boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_)$Pice_mar
+  k14 <- boudewynKeysForSpecies("Pice_mar", "BC", 14L)$Pice_mar
+  in9  <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k9)
+  in14 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k14)
+  cache <- list("Pice_mar|med|ECO_1" = structure(data.frame(age = 0, vol_m3ha = 0), inputsKey = in9))
+  expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in9, cache), character(0))
+  expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in14, cache), "Pice_mar|med|ECO_1")
+})
+
+test_that("boudewynKeysForSpecies matches the former hard-coded lookup and validates the ecozone", {
+  skip_if_no_lookup()
+  sp <- c("Pice_mar", "Pinu_con", "Popu_tre")
+  old <- lapply(setNames(nm = sp), lookupBoudewynKeys, juris_id = "BC")
+  for (ez in list(NA_integer_, NULL, integer(0))) expect_identical(boudewynKeysForSpecies(sp, "BC", ez), old)
+  expect_error(boudewynKeysForSpecies(sp, "BC", c(9L, 14L)), "boudewynEcozone")
+  expect_error(boudewynKeysForSpecies(sp, "BC", 14.7), "boudewynEcozone")
+  expect_error(boudewynKeysForSpecies(sp, "BC", "abc"), "boudewynEcozone")
+})
