@@ -1,3 +1,19 @@
+# biomass_yieldTablesWS3 0.3.0
+
+## New
+
+* Output `yieldCurves`: the same curves as `ws3YieldCurves` in the shared yield curves schema of
+  `integrationSchemas` (`R/yieldCurvesTable.R`), validated with `validateYieldCurves()`. Biomass is
+  `B_gm2 / 100` (Mg/ha); `volumeBasis` is `"unknown"` (Boudewyn's CanFI basis per province is not
+  settled). `ws3YieldCurves` is unchanged.
+* Needs `integrationSchemas` (>= 0.4.1, pinned to commit bae4783).
+
+## Changes
+
+* `binSiteQuality()` now comes from `integrationSchemas` (same signature and behaviour); the
+  module's copy `R/siteQuality.R` is removed. Its tests stay here (`test-siteQuality.R`), now calling
+  `integrationSchemas::binSiteQuality()`, so the bin edges remain tested against this module's data.
+
 # biomass_yieldTablesWS3 0.2.0
 
 ## Bug fixes

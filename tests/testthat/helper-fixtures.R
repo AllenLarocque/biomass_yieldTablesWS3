@@ -12,7 +12,7 @@ library(data.table)
 
 # Source module helpers — ../../R/ resolves to modules/biomass_yieldTablesWS3/R/
 source("../../R/curveCache.R")
-source("../../R/siteQuality.R")
+source("../../R/yieldCurvesTable.R")
 source("../../R/simStand.R")
 source("../../R/boudewynConvert.R")
 

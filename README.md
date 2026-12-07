@@ -72,6 +72,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | Object | Class | Description |
 |---|---|---|
 | `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)`; `lowConfidence`: ambiguous biomass, outside the Boudewyn models' data range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass |
+| `yieldCurves` | `data.table` | The same curves in the shared `yieldCurves` schema (`integrationSchemas`): `curveID` = the dev type tuple string, `volume` = `vol_m3ha`, `biomass` = `B_gm2 / 100` (Mg/ha), `native = "biomass"`, `utilisation = "CanFI/<boudewynJurisdiction>"`, `volumeBasis = "unknown"`, plus `lowConfidence`. Set wherever `ws3YieldCurves` is; `ws3YieldCurves` is unchanged |
 
 ### Parameters
 
@@ -97,7 +98,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 biomass_yieldTablesWS3/
 ├── biomass_yieldTablesWS3.R   # SpaDES module definition + doEvent dispatcher
 ├── R/
-│   ├── siteQuality.R          # binSiteQuality(): low/med/high classification
+│   ├── yieldCurvesTable.R     # ws3CurvesToYieldCurves(): ws3YieldCurves as the shared yieldCurves table
 │   ├── curveCache.R           # loadCurveCache(), saveCurveCache(), diffDevTypes()
 │   ├── simStand.R             # simulateStand(): minimal Biomass_core sim per dev type
 │   └── boudewynConvert.R      # boudewynBiomassToVol(): B → m³/ha via NFIS tables
