@@ -1,0 +1,39 @@
+# biomass_yieldTablesWS3 0.2.0
+
+## Bug fixes
+
+* Biomass → merchantable volume is now the exact numerical inverse of the forward Boudewyn et al.
+  (2007) chain (`CBMutils::AGBtoM3()`, Tables 3 to 7). Version 0.1.0 treated the Table 6_tb
+  stemwood share of biomass, which covers all live trees, as stemwood of merchantable-sized trees
+  and inverted Table 3, so it overstated merchantable volume: about +50 % at 100 m³/ha, +20 % at
+  200 m³/ha, several-fold in young stands. Yield curves fall accordingly; cached curves are rebuilt
+  (curve algorithm version 2). The expansion factors of Boudewyn's equations 2 and 3 are held at
+  1 or more (`CBMutils::AGBtoM3()` default): without that limit, some species' forward biomass
+  falls at high volume (paper birch, subalpine fir in BC ecozone 9), and mature LandR biomass had
+  no volume.
+* Tests that need the Boudewyn tables or the species lookup no longer skip silently: testthat sets
+  `TESTTHAT_WD` to the test folder, which the helper now overrides (set `YTWS3_PROJECT_ROOT` for a
+  clone outside a project's `modules/` folder).
+
+## New
+
+* Parameter `minMerchAge` (default 15): volume is 0 below this age.
+* Where biomass matches several volumes (an ambiguous range of Boudewyn's forward curve, between the
+  dip's trough and peak biomass), volume blends from the smallest to the largest match with the
+  position of the biomass in the range: continuous and rising in biomass, independent of the
+  trajectory.
+* Yield curves carry a `lowConfidence` column: ambiguous biomass, outside the Boudewyn models' data
+  range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass.
+* Cached curves built by an older curve algorithm are dropped when the cache is loaded, so a planner
+  never sees them.
+* The cache key encodes the Boudewyn fields the conversion reads, by name: plot counts and RMSE no
+  longer rebuild curves; swapped columns do.
+* Missing or unreachable biomass gives volume 0, flagged, with a warning.
+* Boudewyn tables are found under either name, `boudewyn_<table>.csv` or the source's
+  `appendix2_<table>.csv`.
+
+## Dependencies
+
+* Needs `CBMutils` (AllenLarocque fork until the inverse is in PredictiveEcology/CBMutils). Its
+  imports are heavy (ggplot2, sf, RSQLite, reticulate); accepted to keep the conversion in PE's
+  package.

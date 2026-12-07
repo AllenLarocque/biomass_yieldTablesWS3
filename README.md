@@ -28,14 +28,31 @@ Development types are defined as tuples:
 
 ## Biomass → Volume Conversion
 
-Uses the Boudewyn et al. (2007) framework implemented directly from NFIS tables:
+Boudewyn et al. (2007) give models from gross merchantable volume (net in BC) to biomass only. The
+module inverts that same chain exactly, with `CBMutils::AGBtoM3()`:
 
 ```
-LandR B (g/m²)
-  ÷ 100 → tonnes/ha
-  → Table 6_tb (multinomial logistic): AGB → merchantable stemwood fraction
-  → inverse Table 3: vol = (b_m / a)^(1/b) → m³/ha
+forward (Boudewyn eq. 1-7, Tables 3-7; CBMutils::m3ToAGB()):
+  merch. volume → eq. 1 (Table 3): stemwood of merchantable-sized trees
+                → eq. 2 (Table 4, capped): + non-merchantable trees
+                → eq. 3 (Table 5, capped): + saplings
+                → ÷ stemwood proportion (Table 6, Table 7 caps) = total above ground biomass
+inverse (this module):
+  LandR B (g/m²) ÷ 100 → t/ha → CBMutils::AGBtoM3() → merch. volume (m³/ha)
 ```
+
+- Where the forward curve dips, one biomass matches several volumes (an ambiguous range between
+  the dip's trough and peak biomass). Biomass cannot pick one, so volume blends from the smallest
+  match at the bottom of the range to the largest at the top, with the position of the biomass in
+  the range: continuous and rising in biomass, independent of the stand's trajectory.
+  `lowConfidence` is `TRUE` there.
+- The expansion factors of equations 2 and 3 are held at 1 or more (else non-merchantable
+  stemwood can turn negative at high volume and biomass fall as volume rises).
+- Below `minMerchAge` (default 15 years) volume is 0.
+- Version 0.1.0 used the Table 6_tb stemwood share of biomass as merchantable-tree stemwood and
+  inverted Table 3. That share includes non-merchantable trees and saplings, so it overstated
+  merchantable volume (about +50 % at 100 m³/ha, +20 % at 200 m³/ha, several-fold in young
+  stands). See `NEWS.md`.
 
 Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled lookup table (`data/species_boudewyn_lookup.csv`) maps LandR `speciesCode` → Boudewyn keys for 11 common boreal BC species.
 
@@ -54,7 +71,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 
 | Object | Class | Description |
 |---|---|---|
-| `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha)` |
+| `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)`; `lowConfidence`: ambiguous biomass, outside the Boudewyn models' data range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass |
 
 ### Parameters
 
@@ -63,6 +80,7 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | `ws3PeriodLength` | from `.globals` | Years between WS3 planning solves |
 | `maxSimAge` | `300` | Maximum stand age simulated for yield curves |
 | `siteQualityBins` | `c(0.33, 0.67)` | Thresholds for low/med/high site quality bins |
+| `minMerchAge` | `15` | Stand age below which merchantable volume is 0 |
 
 ### Events
 

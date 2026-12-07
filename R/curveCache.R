@@ -16,14 +16,16 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 
 # Version of the curve-building algorithm (simulateStand + boudewynBiomassToVol). Bump it when
 # either changes, so curves cached by the old code are rebuilt.
-.curveAlgorithmVersion <- 1L
+.curveAlgorithmVersion <- 2L   # 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
+# The CBMutils version is not part of the key: bump this version when re-pinning CBMutils changes curves.
 
 # curveInputsKey(): a string of every input that shapes one development type's yield curve, stored
 # on each cached curve as attr(curve, "inputsKey"). A dev type key (species|site quality|ecoregion)
 # names a curve but does not fix it: the curve also depends on the species traits and the
 # species x ecoregion growth parameters, which change when e.g. Biomass_speciesParameters fits them,
 # and on the Boudewyn coefficients that convert biomass to volume.
-curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys) {
+curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys,
+                           minMerchAge = 15L) {
   speciesCode <- as.character(speciesCode)
   ecoregion   <- as.character(ecoregion)
   # Masks outside data.table `[`: inside dt[i], bare names such as `speciesCode` resolve to columns
@@ -45,8 +47,32 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
          "|maxANPP=", hex(se$maxANPP), "|maxB=", hex(se$maxB),
          "|maxSimAge=", hex(as.integer(maxSimAge)),
          "|canfi=", boudKeys$canfi_species, "|juris=", boudKeys$juris_id, "|ecozone=", boudKeys$ecozone,
-         "|t6=", paste(vapply(coefs$t6, hex, ""), collapse = ","),
-         "|t3=", paste(vapply(coefs$t3, hex, ""), collapse = ","))
+         "|minMerchAge=", hex(as.integer(minMerchAge)),
+         paste0("|", names(.boudewynKeyFields), "=", vapply(names(.boudewynKeyFields), function(tn) {
+           row <- coefs[[tn]]
+           paste0(.boudewynKeyFields[[tn]], ":", vapply(.boudewynKeyFields[[tn]], function(f)
+             if (f %in% names(row)) hex(row[[f]]) else "absent", ""), collapse = ",")
+         }, ""), collapse = ""))
+}
+
+# The Boudewyn fields the conversion reads, by table, in a fixed order: the cache key encodes them by
+# name, so swapped columns or edited coefficients change it, and metadata (plot counts, RMSE) does not
+.boudewynKeyFields <- list(
+  table3 = c("a", "b", "volm"),
+  table4 = c("a", "b", "k", "cap", "volm"),
+  table5 = c("a", "b", "k", "cap", "volm"),
+  table6 = c("a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3"),
+  table7 = c("vol_min", "vol_max", "p_sw_low", "p_sb_low", "p_br_low", "p_fl_low",
+             "p_sw_high", "p_sb_high", "p_br_high", "p_fl_high"))
+
+# dropObsoleteCurves(): keep only cached curves built by the current curve algorithm version, so a
+# planner that loads every cached curve never sees one built by older code
+dropObsoleteCurves <- function(cache) {
+  prefix <- paste0("v", .curveAlgorithmVersion, "|")
+  keep <- vapply(cache, function(cv) {
+    ik <- attr(cv, "inputsKey"); !is.null(ik) && startsWith(ik, prefix)
+  }, logical(1))
+  cache[keep]
 }
 
 # staleDevTypes(): dev type keys whose curve must be (re)built: not cached, or cached from
