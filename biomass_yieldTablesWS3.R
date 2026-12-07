@@ -17,6 +17,12 @@ defineModule(sim, list(
                     "Maximum stand age for yield curve simulation"),
     defineParameter("siteQualityBins", "numeric", c(0.33, 0.67), 0, 1,
                     "Thresholds for low/med/high site quality bins"),
+    defineParameter("boudewynJurisdiction", "character", "BC", NA, NA,
+                    paste("Province or territory (Boudewyn juris_id) whose parameters convert biomass",
+                          "to volume; the species lookup must have rows for it")),
+    defineParameter("boudewynEcozone", "integer", NA_integer_, NA, NA,
+                    paste("Ecozone whose Boudewyn parameters are used; NA: each species'",
+                          "ecozone_default in the species lookup")),
     defineParameter("minMerchAge", "integer", 15L, 0L, 100L,
                     paste("Stand age below which merchantable volume is set to 0: biomass carries no",
                           "information about merchantable volume before trees reach merchantable size",
@@ -81,8 +87,8 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
                            by = seq_len(nrow(devTypes))]$V1
 
   # 4. Diff against cache: rebuild curves that are missing or were built from other inputs
-  boudKeysBySpecies <- lapply(setNames(nm = unique(as.character(devTypes$speciesCode))),
-                              lookupBoudewynKeys, juris_id = "BC")
+  boudKeysBySpecies <- boudewynKeysForSpecies(devTypes$speciesCode, P(sim)$boudewynJurisdiction,
+                                              P(sim)$boudewynEcozone)
   currentInputs <- vapply(seq_len(nrow(devTypes)), function(i) {
     sp <- as.character(devTypes$speciesCode[i])
     curveInputsKey(sp, devTypes$ecoregionGroup[i], sim$species, sim$speciesEcoregion,

@@ -17,6 +17,11 @@
 
 ## New
 
+* Parameters `boudewynJurisdiction` (default `"BC"`) and `boudewynEcozone` (default `NA`, the
+  species lookup's `ecozone_default`): previously the jurisdiction was hard-coded. Same curves at
+  the defaults. A unit outside ecozone 9 (e.g. Kamloops, Montane Cordillera = 14) can now set its
+  ecozone; the species lookup still has BC rows only.
+
 * Parameter `minMerchAge` (default 15): volume is 0 below this age.
 * Where biomass matches several volumes (an ambiguous range of Boudewyn's forward curve, between the
   dip's trough and peak biomass), volume blends from the smallest to the largest match with the

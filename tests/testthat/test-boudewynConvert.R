@@ -263,4 +263,17 @@ test_that("minMerchAge is validated", {
   skip_if_no_lookup()
   skip_if_no_boudewyn()
   expect_error(wsVol(c(59, 63), minMerchAge = NA))
+
+# ── jurisdiction and ecozone as module parameters ───────────────────────────
+
+test_that("boudewynKeysForSpecies uses the lookup's ecozone by default and the given one otherwise", {
+  skip_if_no_lookup()
+  def <- boudewynKeysForSpecies(c("Pice_mar", "Pinu_con"), jurisdiction = "BC", ecozone = NA_integer_)
+  expect_named(def, c("Pice_mar", "Pinu_con"))
+  expect_identical(def$Pice_mar, lookupBoudewynKeys("Pice_mar", juris_id = "BC"))
+  ez14 <- boudewynKeysForSpecies(c("Pice_mar", "Pinu_con"), jurisdiction = "BC", ecozone = 14L)
+  expect_identical(ez14$Pinu_con$ecozone, 14L)
+  expect_identical(ez14$Pinu_con$juris_id, "BC")
+  expect_error(boudewynKeysForSpecies("Pice_mar", jurisdiction = "AB", ecozone = NA_integer_),
+               "No Boudewyn lookup")
 })
