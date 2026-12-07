@@ -5,17 +5,22 @@ defineModule(sim, list(
   keywords    = c("LandR", "WS3", "yield curves", "Boudewyn"),
   authors     = person("Allen", "Larocque"),
   childModules = character(0),
-  version     = list(biomass_yieldTablesWS3 = "0.1.0"),
+  version     = list(biomass_yieldTablesWS3 = "0.2.0"),
   timeframe   = as.POSIXlt(c(NA, NA)),
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
-  reqdPkgs    = list("data.table", "terra", "reproducible"),
+  reqdPkgs    = list("data.table", "terra", "reproducible",
+                     "AllenLarocque/CBMutils@fix/agb-to-m3"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
                     "Maximum stand age for yield curve simulation"),
     defineParameter("siteQualityBins", "numeric", c(0.33, 0.67), 0, 1,
-                    "Thresholds for low/med/high site quality bins")
+                    "Thresholds for low/med/high site quality bins"),
+    defineParameter("minMerchAge", "integer", 15L, 0L, 100L,
+                    paste("Stand age below which merchantable volume is set to 0: biomass carries no",
+                          "information about merchantable volume before trees reach merchantable size",
+                          "(default 15, as CBMutils' merchantability minAge)"))
   ),
   inputObjects = bindrows(
     expectsInput("cohortData",       "data.table", "LandR cohort data",         "Biomass_core"),
@@ -40,10 +45,10 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       .sourceHelper("curveCache.R")
       .sourceHelper("boudewynConvert.R")
       .sourceHelper("simStand.R")
-      # Read the species -> Boudewyn lookup from this module's data/, and the Boudewyn tables from
-      # inputPath(sim), wherever R was started: cached curves' inputsKey needs both every period
+      # Read the species -> Boudewyn lookup from this module's data/, and the Boudewyn Tables 3 to 7
+      # from inputPath(sim), wherever R was started: cached curves' inputsKey needs both every period
       loadSpeciesLookup(file.path(dir, "data", "species_boudewyn_lookup.csv"))
-      for (tbl in c("table3", "table6_tb")) loadBoudewynTable(tbl, dir = inputPath(sim))
+      for (tbl in paste0("table", 3:7)) loadBoudewynTable(tbl, dir = inputPath(sim))
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
       sim$ws3YieldCurves <- loadCurveCache(cachePath)
@@ -81,7 +86,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   currentInputs <- vapply(seq_len(nrow(devTypes)), function(i) {
     sp <- as.character(devTypes$speciesCode[i])
     curveInputsKey(sp, devTypes$ecoregionGroup[i], sim$species, sim$speciesEcoregion,
-                   P(sim)$maxSimAge, boudKeysBySpecies[[sp]])
+                   P(sim)$maxSimAge, boudKeysBySpecies[[sp]], minMerchAge = P(sim)$minMerchAge)
   }, character(1))
   newKeys <- staleDevTypes(currentKeys, currentInputs, sim$ws3YieldCurves)
   newDevTypes <- devTypes[currentKeys %in% newKeys]
@@ -110,11 +115,12 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       curve <- boudewynBiomassToVol(ageB,
         canfi_species = boudKeys$canfi_species,
         juris_id      = boudKeys$juris_id,
-        ecozone       = boudKeys$ecozone
+        ecozone       = boudKeys$ecozone,
+        minMerchAge   = P(sim)$minMerchAge
       )
       curve$B_gm2 <- ageB$B_gm2[match(curve$age, ageB$age)]
       attr(curve, "inputsKey") <- currentInputs[match(key, currentKeys)]
-      sim$ws3YieldCurves[[key]] <- curve   # data.frame(age, vol_m3ha, B_gm2), attr inputsKey
+      sim$ws3YieldCurves[[key]] <- curve   # data.frame(age, vol_m3ha, lowConfidence, B_gm2), attr inputsKey
     }
 
     cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")

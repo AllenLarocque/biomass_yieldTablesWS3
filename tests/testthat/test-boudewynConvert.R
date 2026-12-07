@@ -33,7 +33,7 @@ test_that("boudewynBiomassToVol returns data.frame with age and vol_m3ha", {
     ecozone       = keys$ecozone
   )
   expect_s3_class(result, "data.frame")
-  expect_named(result, c("age", "vol_m3ha"))
+  expect_named(result, c("age", "vol_m3ha", "lowConfidence"))
   expect_equal(nrow(result), nrow(ageB))
 })
 
@@ -110,17 +110,67 @@ test_that("western redcedar and western hemlock have lookup entries", {
   expect_identical(lookupBoudewynKeys("Tsug_het", juris_id = "BC")$canfi_species, 402L)
 })
 
+# ── exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3) ────────
+
+boudewynTables <- function() {
+  setNames(lapply(paste0("table", 3:7), loadBoudewynTable), paste0("table", 3:7))
+}
+
+test_that("boudewynBiomassToVol returns the volume the forward chain started from", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
+  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
+  vol  <- c(50, 100, 200)
+  ageB <- data.frame(age = c(40L, 60L, 90L), B_gm2 = CBMutils::m3ToAGB(vol, p) * 100)
+  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
+  expect_equal(res$vol_m3ha, vol, tolerance = 1e-6)
+})
+
+test_that("the old 6_tb + inverse Table 3 route overstated volume by more than 40% at 100 m3/ha", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
+  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
+  B    <- CBMutils::m3ToAGB(100, p)   # t/ha of a stand with 100 m3/ha merchantable volume
+  # the module's former conversion, kept here only as the regression reference
+  t6 <- utils::read.csv(file.path(Sys.getenv("TESTTHAT_WD"), "inputs", "boudewyn_table6_tb.csv"),
+                        strip.white = TRUE)
+  names(t6) <- trimws(names(t6))
+  r  <- t6[t6$canfi_spec == keys$canfi_species & t6$juris_id == keys$juris_id & t6$ecozone == keys$ecozone, ][1, ]
+  l  <- log(B + 5)
+  pstem <- 1 / (1 + exp(r$a1 + r$a2 * B + r$a3 * l) + exp(r$b1 + r$b2 * B + r$b3 * l) +
+                  exp(r$c1 + r$c2 * B + r$c3 * l))
+  oldVol <- (B * pstem / p$table3$a)^(1 / p$table3$b)
+  newVol <- boudewynBiomassToVol(data.frame(age = 60L, B_gm2 = B * 100),
+                                 keys$canfi_species, keys$juris_id, keys$ecozone)$vol_m3ha
+  expect_equal(newVol, 100, tolerance = 1e-6)
+  expect_gt(oldVol / newVol, 1.4)
+})
+
+test_that("boudewynBiomassToVol sets volume to 0 below minMerchAge", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
+  ageB <- data.frame(age = c(5L, 14L, 15L, 30L), B_gm2 = c(2000, 4000, 4500, 8000))
+  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 15L)
+  expect_equal(res$vol_m3ha[1:2], c(0, 0))
+  expect_true(all(res$vol_m3ha[3:4] > 0))
+  res0 <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 0L)
+  expect_true(all(res0$vol_m3ha > 0))
+})
+
 # ── Boudewyn tables are fetched through prepInputs ──────────────────────────
 
 test_that("loadBoudewynTable downloads through prepInputs and parses the same table", {
   testthat::skip_if_not_installed("reproducible")
-  slots <- c(".boudewyn_table3", ".boudewyn_table6_tb")
+  slots <- c(".boudewyn_table3", ".boudewyn_table6")
   orig <- mget(slots, envir = .pkgEnv, ifnotfound = list(NULL))
   on.exit(for (s in slots) .pkgEnv[[s]] <- orig[[s]])
 
   # Reference: the plain download the module used before
   urls <- c(table3    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table3.csv",
-            table6_tb = "https://nfi.nfis.org/resources/biomass_models/appendix2_table6_tb.csv")
+            table6    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table6.csv")
   refDir <- tempfile("ref"); dir.create(refDir)
   inDir  <- tempfile("shared"); dir.create(inDir)   # stands in for the shared input folder
   dest   <- tempfile("dest"); dir.create(dest)

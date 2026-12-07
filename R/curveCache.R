@@ -16,14 +16,15 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 
 # Version of the curve-building algorithm (simulateStand + boudewynBiomassToVol). Bump it when
 # either changes, so curves cached by the old code are rebuilt.
-.curveAlgorithmVersion <- 1L
+.curveAlgorithmVersion <- 2L   # 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
 
 # curveInputsKey(): a string of every input that shapes one development type's yield curve, stored
 # on each cached curve as attr(curve, "inputsKey"). A dev type key (species|site quality|ecoregion)
 # names a curve but does not fix it: the curve also depends on the species traits and the
 # species x ecoregion growth parameters, which change when e.g. Biomass_speciesParameters fits them,
 # and on the Boudewyn coefficients that convert biomass to volume.
-curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys) {
+curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys,
+                           minMerchAge = 15L) {
   speciesCode <- as.character(speciesCode)
   ecoregion   <- as.character(ecoregion)
   # Masks outside data.table `[`: inside dt[i], bare names such as `speciesCode` resolve to columns
@@ -45,8 +46,11 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
          "|maxANPP=", hex(se$maxANPP), "|maxB=", hex(se$maxB),
          "|maxSimAge=", hex(as.integer(maxSimAge)),
          "|canfi=", boudKeys$canfi_species, "|juris=", boudKeys$juris_id, "|ecozone=", boudKeys$ecozone,
-         "|t6=", paste(vapply(coefs$t6, hex, ""), collapse = ","),
-         "|t3=", paste(vapply(coefs$t3, hex, ""), collapse = ","))
+         "|minMerchAge=", hex(as.integer(minMerchAge)),
+         paste0("|", names(coefs), "=", vapply(coefs, function(row) {
+           num <- vapply(row, is.numeric, logical(1))
+           paste(vapply(row[, num, with = FALSE], hex, ""), collapse = ",")
+         }, ""), collapse = ""))
 }
 
 # staleDevTypes(): dev type keys whose curve must be (re)built: not cached, or cached from

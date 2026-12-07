@@ -21,8 +21,14 @@ source("../../R/boudewynConvert.R")
 #   <project>/modules/biomass_yieldTablesWS3/tests/testthat/
 # Used by loadBoudewynTable() and loadSpeciesLookup() to locate files in
 # inputs/ and data/ relative to the project root.
-if (nchar(Sys.getenv("TESTTHAT_WD")) == 0L)
-  Sys.setenv(TESTTHAT_WD = normalizePath(file.path(getwd(), "..", "..", "..", "..")))
+# testthat (>= 3) sets TESTTHAT_WD itself, to this test directory, so it is always overwritten
+# here (else every test that needs inputs/ or data/ skipped silently). The project root is
+# YTWS3_PROJECT_ROOT when set (e.g. a clone outside a project's modules/ folder), else 4 levels up.
+local({
+  root <- Sys.getenv("YTWS3_PROJECT_ROOT")
+  if (!nzchar(root)) root <- file.path(getwd(), "..", "..", "..", "..")
+  Sys.setenv(TESTTHAT_WD = normalizePath(root))
+})
 
 # ── Mock data factories ──────────────────────────────────────────────────────
 
@@ -62,8 +68,7 @@ mock_cohortData <- function() {
 #' Skip if Boudewyn CSV files are absent from project inputs/
 skip_if_no_boudewyn <- function() {
   wd <- Sys.getenv("TESTTHAT_WD")
-  if (!file.exists(file.path(wd, "inputs", "boudewyn_table3.csv")) ||
-      !file.exists(file.path(wd, "inputs", "boudewyn_table6_tb.csv"))) {
+  if (!all(file.exists(file.path(wd, "inputs", paste0("boudewyn_table", 3:7, ".csv"))))) {
     testthat::skip(
       "Boudewyn CSVs not found in inputs/ — run a full simulation first to cache them"
     )
