@@ -5,14 +5,14 @@ defineModule(sim, list(
   keywords    = c("LandR", "WS3", "yield curves", "Boudewyn"),
   authors     = person("Allen", "Larocque"),
   childModules = character(0),
-  version     = list(biomass_yieldTablesWS3 = "0.3.0"),
+  version     = list(biomass_yieldTablesWS3 = "0.3.1"),
   timeframe   = as.POSIXlt(c(NA, NA)),
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
   reqdPkgs    = list("data.table", "terra", "reproducible",
                      "AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906",
-                     "AllenLarocque/integrationSchemas@bae4783faeea98661b6e121f15d5a71e910a0be8 (>= 0.4.1)"),
+                     "AllenLarocque/integrationSchemas@01338509071db53fe0e07d57b9ca8772f06f9ada (>= 0.4.2)"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
                     "Maximum stand age for yield curve simulation"),
@@ -39,8 +39,10 @@ defineModule(sim, list(
     createsOutput("ws3YieldCurves", "list",
                   "Named list of yield curves keyed by dev type tuple string"),
     createsOutput("yieldCurves", "data.table",
-                  paste("The same curves as the shared yieldCurves table (integrationSchemas):",
-                        "curveID = dev type tuple string, volume m3/ha, biomass Mg/ha, plus lowConfidence"))
+                  paste("The curves of ws3YieldCurves that match the current inputs and parameters",
+                        "(each curve's inputsKey equals the one computed now for its dev type), as",
+                        "the shared yieldCurves table (integrationSchemas): curveID = dev type tuple",
+                        "string, volume m3/ha, biomass Mg/ha, plus lowConfidence"))
   )
 ))
 
@@ -62,7 +64,7 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
       sim$ws3YieldCurves <- dropObsoleteCurves(loadCurveCache(cachePath))
-      sim$yieldCurves <- ws3CurvesToYieldCurves(sim$ws3YieldCurves, P(sim)$boudewynJurisdiction)
+      sim$yieldCurves <- publishYieldCurves(sim)
 
       sim <- scheduleEvent(sim, start(sim), "biomass_yieldTablesWS3", "updateCurves",
                            eventPriority = 1)   # priority 1 = runs before ws3Plan (priority 2)
@@ -139,6 +141,20 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   } else {
     message("biomass_yieldTablesWS3: all dev type curves already cached")
   }
-  sim$yieldCurves <- ws3CurvesToYieldCurves(sim$ws3YieldCurves, P(sim)$boudewynJurisdiction)
+  sim$yieldCurves <- publishYieldCurves(sim)
   sim
+}
+
+# publishYieldCurves(): the shared yieldCurves table of the cached curves that are eligible under the
+# current inputs and parameters (eligibleCurves(), R/curveCache.R), in ws3YieldCurves order. Curves
+# cached under another configuration stay in ws3YieldCurves (unchanged) but are not published.
+publishYieldCurves <- function(sim) {
+  eligible <- eligibleCurves(sim$ws3YieldCurves, sim$species, sim$speciesEcoregion,
+                             P(sim)$maxSimAge, P(sim)$boudewynJurisdiction, P(sim)$boudewynEcozone,
+                             minMerchAge = P(sim)$minMerchAge)
+  nOut <- length(sim$ws3YieldCurves) - length(eligible)
+  if (nOut > 0)
+    message("biomass_yieldTablesWS3: ", nOut, " cached curve(s) built from other inputs or ",
+            "parameters are kept in ws3YieldCurves but left out of yieldCurves")
+  ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction)
 }
