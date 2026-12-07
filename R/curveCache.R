@@ -17,6 +17,7 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 # Version of the curve-building algorithm (simulateStand + boudewynBiomassToVol). Bump it when
 # either changes, so curves cached by the old code are rebuilt.
 .curveAlgorithmVersion <- 2L   # 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
+# The CBMutils version is not part of the key: bump this version when re-pinning CBMutils changes curves.
 
 # curveInputsKey(): a string of every input that shapes one development type's yield curve, stored
 # on each cached curve as attr(curve, "inputsKey"). A dev type key (species|site quality|ecoregion)

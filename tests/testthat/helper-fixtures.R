@@ -71,7 +71,7 @@ skip_if_no_boudewyn <- function() {
   has <- function(n) any(file.exists(file.path(wd, "inputs", paste0(c("boudewyn_table", "appendix2_table"), n, ".csv"))))
   if (!all(vapply(3:7, has, logical(1)))) {
     testthat::skip(
-      "Boudewyn CSVs not found in inputs/ — run a full simulation first to cache them"
+      "Boudewyn Tables 3-7 not found in inputs/ (boudewyn_tableN.csv or appendix2_tableN.csv); a module run downloads them"
     )
   }
 }

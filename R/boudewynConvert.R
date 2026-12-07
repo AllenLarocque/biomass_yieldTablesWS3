@@ -107,40 +107,37 @@ boudewynCoefficients <- function(canfi_species, juris_id, ecozone) {
 # Input:  ageB, data.frame(age, B_gm2), B_gm2 total above ground biomass (g/m2)
 # Output: data.frame(age, vol_m3ha, lowConfidence)
 # The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7;
-# CBMutils::AGBtoM3()). Where biomass matches several volumes (an ambiguous range of the forward
-# curve), biomass alone cannot decide: the volume is interpolated along age between the
-# neighbouring unambiguous ages (an age forced to 0 by minMerchAge, or with missing biomass, is not
-# an anchor); with an anchor on one side only, that anchor's volume is carried; with none, the
-# smallest matching volume is kept. Every estimate stays between the smallest and largest volume
-# that match its biomass. Missing or unreachable biomass gives volume 0, flagged. Below minMerchAge the volume is 0: biomass says nothing about
-# merchantable volume before trees reach merchantable size.
-# lowConfidence: ambiguous, or outside the data range of the Boudewyn models (Table 7 vol_min,
-# Table 3 volm).
+# CBMutils::AGBtoM3()). Where the forward curve dips, one biomass matches several volumes (an
+# ambiguous range, between the dip's trough biomass Bl and peak biomass Bu). Biomass cannot pick
+# one, so the volume blends from the smallest match (at Bl) to the largest (at Bu) with the
+# position of the biomass in the range: vol + (volMax - vol) * (B - Bl) / (Bu - Bl). This is
+# continuous and rising in biomass and does not depend on the trajectory. Below minMerchAge the
+# volume is 0: biomass says nothing about merchantable volume before trees reach merchantable size.
+# Missing or unreachable biomass gives volume 0, with a warning.
+# lowConfidence: ambiguous, outside the Boudewyn models' data range (Table 7 vol_min, Table 3
+# volm), or missing biomass.
 boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L) {
+  if (length(minMerchAge) != 1 || is.na(minMerchAge)) stop("minMerchAge must be a single non-missing number")
+  minMerchAge <- as.integer(minMerchAge)
   params <- boudewynCoefficients(canfi_species, juris_id, ecozone)
-  inv <- CBMutils::AGBtoM3(ageB$B_gm2 / 100, params)   # g/m2 -> t/ha
-  young <- ageB$age < minMerchAge
+  B <- ageB$B_gm2 / 100                                 # g/m2 -> t/ha
+  inv <- CBMutils::AGBtoM3(B, params)
   vol <- inv$vol
-  vol[young] <- 0
-  amb <- (inv$ambiguous & !young) %in% TRUE
-  anchor <- !young & !amb & is.finite(vol)            # unambiguous volumes that may anchor
-  if (any(amb)) {
-    ord <- order(ageB$age)
-    a <- ageB$age[ord]; v <- vol[ord]; m <- amb[ord]; an <- anchor[ord]
-    lo0 <- inv$vol[ord]; hi0 <- inv$volMax[ord]
-    runs <- rle(m); ends <- cumsum(runs$lengths); starts <- ends - runs$lengths + 1L
-    for (r in which(runs$values)) {
-      idx <- starts[r]:ends[r]
-      L <- starts[r] - 1L; R <- ends[r] + 1L
-      hasL <- L >= 1L && an[L]; hasR <- R <= length(a) && an[R]
-      est <- if (hasL && hasR) v[L] + (v[R] - v[L]) * (a[idx] - a[L]) / (a[R] - a[L])
-             else if (hasL) rep(v[L], length(idx)) else if (hasR) rep(v[R], length(idx))
-             else lo0[idx]
-      # keep each estimate between the smallest and largest volume matching its biomass
-      v[idx] <- pmin(pmax(est, lo0[idx]), hi0[idx])
-    }
-    vol[ord] <- v
+  amb <- which(inv$ambiguous %in% TRUE)
+  if (length(amb) > 0) {
+    # trough and peak biomass of the dip between each point's smallest and largest match
+    edges <- vapply(amb, function(i) {
+      v <- seq(inv$vol[i], inv$volMax[i], length.out = 401)
+      f <- CBMutils::m3ToAGB(v, params)
+      lo <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.min(f) - 1):min(401, which.min(f) + 1)]))$objective
+      hi <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.max(f) - 1):min(401, which.max(f) + 1)]), maximum = TRUE)$objective
+      c(min(lo, f), max(hi, f))
+    }, numeric(2))
+    w <- (B[amb] - edges[1, ]) / (edges[2, ] - edges[1, ])
+    vol[amb] <- inv$vol[amb] + pmin(pmax(w, 0), 1) * (inv$volMax[amb] - inv$vol[amb])
   }
+  young <- ageB$age < minMerchAge
+  vol[young] <- 0
   unresolved <- is.na(vol)
   if (any(unresolved)) {
     warning("boudewynBiomassToVol: ", sum(unresolved), " age(s) with missing or unreachable biomass; ",

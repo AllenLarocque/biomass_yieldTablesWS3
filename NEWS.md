@@ -18,10 +18,10 @@
 ## New
 
 * Parameter `minMerchAge` (default 15): volume is 0 below this age.
-* Where biomass matches several volumes (an ambiguous range of Boudewyn's forward curve), volume is
-  interpolated along age between the neighbouring unambiguous ages (ages forced to 0 by
-  `minMerchAge` or with missing biomass do not anchor); with one neighbour, its volume is carried;
-  with none, the smallest matching volume is kept; always within the matching volumes.
+* Where biomass matches several volumes (an ambiguous range of Boudewyn's forward curve, between the
+  dip's trough and peak biomass), volume blends from the smallest to the largest match with the
+  position of the biomass in the range: continuous and rising in biomass, independent of the
+  trajectory.
 * Yield curves carry a `lowConfidence` column: ambiguous biomass, outside the Boudewyn models' data
   range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass.
 * Cached curves built by an older curve algorithm are dropped when the cache is loaded, so a planner

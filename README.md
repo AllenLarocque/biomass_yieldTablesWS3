@@ -41,11 +41,11 @@ inverse (this module):
   LandR B (g/m²) ÷ 100 → t/ha → CBMutils::AGBtoM3() → merch. volume (m³/ha)
 ```
 
-- Where the forward curve falls over a range of volume, one biomass matches several volumes.
-  Biomass alone cannot decide, so stand age is used: volume is interpolated along age between the
-  neighbouring unambiguous ages; with a neighbour on one side only, its volume is carried; with
-  none, the smallest matching volume is kept. Every value stays between the smallest and largest
-  volume matching its biomass, and `lowConfidence` is `TRUE`.
+- Where the forward curve dips, one biomass matches several volumes (an ambiguous range between
+  the dip's trough and peak biomass). Biomass cannot pick one, so volume blends from the smallest
+  match at the bottom of the range to the largest at the top, with the position of the biomass in
+  the range: continuous and rising in biomass, independent of the stand's trajectory.
+  `lowConfidence` is `TRUE` there.
 - The expansion factors of equations 2 and 3 are held at 1 or more (else non-merchantable
   stemwood can turn negative at high volume and biomass fall as volume rises).
 - Below `minMerchAge` (default 15 years) volume is 0.

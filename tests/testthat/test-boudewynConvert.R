@@ -202,71 +202,65 @@ test_that("loadBoudewynTable downloads through prepInputs and parses the same ta
   expect_true(all(file.exists(file.path(inDir, basename(urls)))))
 })
 
-test_that("boudewynBiomassToVol interpolates along age across an ambiguous biomass range", {
-  skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")   # white spruce: 60.25-62.21 t/ha is ambiguous
-  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
-  B    <- c(50, 59, 60.5, 61, 61.5, 62, 63, 70)             # t/ha, rising through the band
-  ageB <- data.frame(age = 40:47, B_gm2 = B * 100)
-  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
-  inv  <- CBMutils::AGBtoM3(B, p)
-  amb  <- inv$ambiguous
-  expect_true(any(amb) && !amb[2] && !amb[7])
-  # ambiguous ages lie on the straight line between the neighbouring unambiguous ages
-  expected <- approx(ageB$age[!amb], inv$vol[!amb], xout = ageB$age[amb])$y
-  expect_equal(res$vol_m3ha[amb], expected, tolerance = 1e-9)
-  expect_true(all(diff(res$vol_m3ha) > 0))
-  expect_true(all(res$lowConfidence[amb]))
-  expect_equal(res$vol_m3ha[!amb], inv$vol[!amb], tolerance = 1e-9)
-})
-
-test_that("boudewynBiomassToVol keeps the smallest volume where an ambiguous range is not left", {
-  skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")
-  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
-  B    <- c(50, 59, 60.5, 61, 61.5)                         # ends inside the band
-  ageB <- data.frame(age = 40:44, B_gm2 = B * 100)
-  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
-  inv  <- CBMutils::AGBtoM3(B, p)
-  expect_equal(res$vol_m3ha, inv$vol, tolerance = 1e-9)
-  expect_true(all(res$lowConfidence[inv$ambiguous]))
-})
-
+wsParams <- function() {
+  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")    # white spruce: 60.25-62.21 t/ha is ambiguous
+  list(keys = keys, p = CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables()))
+}
 wsVol <- function(B, age = seq_along(B) + 39L, minMerchAge = 15L) {
-  keys <- lookupBoudewynKeys("Pice_gla", juris_id = "BC")
-  p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
-  list(res = suppressWarnings(boudewynBiomassToVol(data.frame(age = age, B_gm2 = B * 100), keys$canfi_species,
-                                                   keys$juris_id, keys$ecozone, minMerchAge = minMerchAge)),
-       inv = CBMutils::AGBtoM3(B, p))
+  w <- wsParams()
+  list(res = suppressWarnings(boudewynBiomassToVol(data.frame(age = age, B_gm2 = B * 100), w$keys$canfi_species,
+                                                   w$keys$juris_id, w$keys$ecozone, minMerchAge = minMerchAge)),
+       inv = CBMutils::AGBtoM3(B, w$p))
 }
 
-test_that("interpolation does not anchor on ages forced to 0 and stays within the matching volumes", {
+test_that("in an ambiguous range, volume blends from the smallest to the largest match with biomass", {
   skip_if_no_lookup()
   skip_if_no_boudewyn()
-  x <- wsVol(c(59, 60.5, 61, 63), age = 14:17)               # age 14 forced to 0 by minMerchAge
-  amb <- x$inv$ambiguous & (14:17) >= 15
-  expect_true(all(x$res$vol_m3ha[amb] >= x$inv$vol[amb] - 1e-9))
-  expect_true(all(x$res$vol_m3ha[amb] <= x$inv$volMax[amb] + 1e-9))
+  w <- wsParams()
+  v <- seq(10, 25, by = 0.01); f <- CBMutils::m3ToAGB(v, w$p)
+  Bu <- max(f[v < 15]); Bl <- min(f[v > 13 & v < 25])     # the dip's peak and trough biomass
+  B <- c(Bl + 1e-6, (Bl + Bu) / 2, Bu - 1e-6)
+  x <- wsVol(B)
+  expect_true(all(x$inv$ambiguous))
+  expect_equal(x$res$vol_m3ha[1], x$inv$vol[1], tolerance = 1e-3)      # bottom: smallest match
+  expect_equal(x$res$vol_m3ha[3], x$inv$volMax[3], tolerance = 1e-3)   # top: largest match
+  wt <- (B[2] - Bl) / (Bu - Bl)
+  expect_equal(x$res$vol_m3ha[2], x$inv$vol[2] + wt * (x$inv$volMax[2] - x$inv$vol[2]), tolerance = 1e-3)
+  expect_true(all(x$res$lowConfidence))
 })
 
-test_that("a stand that declines back into an ambiguous range at the end keeps the nearer root", {
+test_that("volume is continuous and rising in biomass across an ambiguous range", {
   skip_if_no_lookup()
   skip_if_no_boudewyn()
-  x <- wsVol(c(59, 63, 70, 63, 62))                          # ends inside the band, coming from above
-  n <- 5
-  expect_true(x$inv$ambiguous[n])
-  expect_equal(x$res$vol_m3ha[n], x$inv$volMax[n], tolerance = 1e-9)
-  expect_true(x$res$lowConfidence[n])
+  B <- seq(58, 64, by = 0.01)
+  x <- wsVol(B, age = rep(60L, length(B)))
+  expect_true(all(diff(x$res$vol_m3ha) >= -1e-9))
+  expect_lt(max(diff(x$res$vol_m3ha)), 1)    # no cliff: biggest step for 0.01 t/ha well under 1 m3/ha
 })
 
-test_that("missing biomass does not erase neighbouring estimates", {
+test_that("the blend does not depend on the trajectory (rising, declining, shuffled ages)", {
   skip_if_no_lookup()
   skip_if_no_boudewyn()
-  x <- wsVol(c(59, 60.5, 61, NA, 63))
-  expect_false(anyNA(x$res$vol_m3ha))
-  expect_true(all(x$res$vol_m3ha[2:3] >= x$inv$vol[2:3] - 1e-9 & x$res$vol_m3ha[2:3] <= x$inv$volMax[2:3] + 1e-9))
-  expect_equal(x$res$vol_m3ha[4], 0)                         # unresolved volume: 0, flagged
+  B <- c(59, 60.5, 61, 61.5, 62, 63)
+  up   <- wsVol(B)$res$vol_m3ha
+  down <- wsVol(rev(B))$res$vol_m3ha
+  expect_equal(down, rev(up), tolerance = 1e-9)
+  sh <- c(3, 6, 1, 5, 2, 4)
+  expect_equal(wsVol(B[sh], age = (40:45)[sh])$res$vol_m3ha, up[sh], tolerance = 1e-9)
+})
+
+test_that("missing biomass gives 0, flagged, and leaves the other ages alone", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  x  <- wsVol(c(59, 60.5, 61, NA, 63))
+  x0 <- wsVol(c(59, 60.5, 61, 63))
+  expect_equal(x$res$vol_m3ha[4], 0)
   expect_true(x$res$lowConfidence[4])
+  expect_equal(x$res$vol_m3ha[-4], x0$res$vol_m3ha, tolerance = 1e-9)
+})
+
+test_that("minMerchAge is validated", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  expect_error(wsVol(c(59, 63), minMerchAge = NA))
 })
