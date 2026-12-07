@@ -7,7 +7,10 @@
   stemwood share of biomass, which covers all live trees, as stemwood of merchantable-sized trees
   and inverted Table 3, so it overstated merchantable volume: about +50 % at 100 m³/ha, +20 % at
   200 m³/ha, several-fold in young stands. Yield curves fall accordingly; cached curves are rebuilt
-  (curve algorithm version 2).
+  (curve algorithm version 2). The expansion factors of Boudewyn's equations 2 and 3 are held at
+  1 or more (`CBMutils::AGBtoM3()` default): without that limit, some species' forward biomass
+  falls at high volume (paper birch, subalpine fir in BC ecozone 9), and mature LandR biomass had
+  no volume.
 * Tests that need the Boudewyn tables or the species lookup no longer skip silently: testthat sets
   `TESTTHAT_WD` to the test folder, which the helper now overrides (set `YTWS3_PROJECT_ROOT` for a
   clone outside a project's `modules/` folder).

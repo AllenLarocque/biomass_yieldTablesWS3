@@ -44,6 +44,8 @@ inverse (this module):
 - Where the forward curve falls over a range of volume, one biomass matches several volumes; the
   smallest is used (never overstates) and the curve's `lowConfidence` column is `TRUE`, as it is
   below the Table 7 minimum volume.
+- The expansion factors of equations 2 and 3 are held at 1 or more (else non-merchantable
+  stemwood can turn negative at high volume and biomass fall as volume rises).
 - Below `minMerchAge` (default 15 years) volume is 0.
 - Version 0.1.0 used the Table 6_tb stemwood share of biomass as merchantable-tree stemwood and
   inverted Table 3. That share includes non-merchantable trees and saplings, so it overstated
