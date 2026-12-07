@@ -15,7 +15,7 @@ Imports:
     terra
 Remotes:
     AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906,
-    AllenLarocque/integrationSchemas@01338509071db53fe0e07d57b9ca8772f06f9ada
+    AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a
 Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
