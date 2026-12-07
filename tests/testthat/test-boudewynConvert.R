@@ -278,3 +278,17 @@ test_that("boudewynKeysForSpecies uses the lookup's ecozone by default and the g
   expect_error(boudewynKeysForSpecies("Pice_mar", jurisdiction = "AB", ecozone = NA_integer_),
                "No Boudewyn lookup")
 })
+
+test_that("an empty ecozone gives the default keys, and a changed ecozone makes cached curves stale", {
+  skip_if_no_lookup()
+  skip_if_no_boudewyn()
+  expect_identical(boudewynKeysForSpecies("Pice_mar", "BC", integer(0)),
+                   boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_))
+  k9  <- boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_)$Pice_mar
+  k14 <- boudewynKeysForSpecies("Pice_mar", "BC", 14L)$Pice_mar
+  in9  <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k9)
+  in14 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k14)
+  cache <- list("Pice_mar|med|ECO_1" = structure(data.frame(age = 0, vol_m3ha = 0), inputsKey = in9))
+  expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in9, cache), character(0))
+  expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in14, cache), "Pice_mar|med|ECO_1")
+})
