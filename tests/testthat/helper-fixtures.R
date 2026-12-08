@@ -16,6 +16,11 @@ source("../../R/yieldCurvesTable.R")
 source("../../R/simStand.R")
 source("../../R/boudewynConvert.R")
 
+# The module's version from its defineModule() metadata, and the `source` string of its yieldCurves
+ytModuleVersion <- as.character(SpaDES.core::moduleVersion("biomass_yieldTablesWS3",
+                                                            path = normalizePath(file.path("..", "..", ".."))))
+ytSource <- yieldCurvesSource(version = ytModuleVersion)
+
 # TESTTHAT_WD — absolute path to the project root.
 # Tests are 4 directory levels below the project root:
 #   <project>/modules/biomass_yieldTablesWS3/tests/testthat/

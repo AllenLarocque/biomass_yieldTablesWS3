@@ -5,7 +5,7 @@ defineModule(sim, list(
   keywords    = c("LandR", "WS3", "yield curves", "Boudewyn"),
   authors     = person("Allen", "Larocque"),
   childModules = character(0),
-  version     = list(biomass_yieldTablesWS3 = "0.3.1"),
+  version     = list(biomass_yieldTablesWS3 = "0.3.2"),
   timeframe   = as.POSIXlt(c(NA, NA)),
   timeunit    = "year",
   citation    = list(),
@@ -156,5 +156,5 @@ publishYieldCurves <- function(sim) {
   if (nOut > 0)
     message("biomass_yieldTablesWS3: ", nOut, " cached curve(s) built from other inputs or ",
             "parameters are kept in ws3YieldCurves but left out of yieldCurves")
-  ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction)
+  ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction, source = yieldCurvesSource(sim))
 }
