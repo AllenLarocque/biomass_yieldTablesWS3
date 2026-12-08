@@ -1,4 +1,5 @@
-# boudewynBiomassToVol(): convert biomass (g/m2) trajectory to m3/ha yield curve
+# boudewynBiomassToVol(): convert biomass (g/m2) trajectory to m3/ha yield curve (exact inverse of
+#   the Boudewyn et al. 2007 volume-to-biomass chain, CBMutils::AGBtoM3())
 # loadSpeciesLookup(), lookupBoudewynKeys(): species -> Boudewyn parameter keys
 
 .pkgEnv <- new.env(parent = emptyenv())
@@ -42,19 +43,30 @@ lookupBoudewynKeys <- function(speciesCode, juris_id, ecozone = NULL) {
   )
 }
 
+# boudewynKeysForSpecies(): lookupBoudewynKeys() for each species, with the module's jurisdiction
+# and ecozone parameters (ecozone NA: the lookup's ecozone_default). Named by species.
+boudewynKeysForSpecies <- function(speciesCodes, jurisdiction, ecozone) {
+  if (length(ecozone) > 1 || (length(ecozone) == 1 && !is.na(ecozone) &&
+      !(is.numeric(ecozone) && ecozone == round(ecozone)))) {
+    stop("boudewynEcozone must be a single whole number or NA")
+  }
+  ez <- if (length(ecozone) == 0 || is.na(ecozone)) NULL else as.integer(ecozone)
+  lapply(setNames(nm = unique(as.character(speciesCodes))),
+         lookupBoudewynKeys, juris_id = jurisdiction, ecozone = ez)
+}
+
 # ── Boudewyn Table Loading ──────────────────────────────────────────────────
 
 loadBoudewynTable <- function(table_name, dir = NULL) {
-  # table_name: "table3" or "table6_tb"
+  # table_name: "table3" to "table7" (the volume-keyed Boudewyn tables)
   # dir: folder to look in first and to download into (the module passes inputPath(sim));
   #   NULL keeps the old search relative to the working directory and TESTTHAT_WD
   cached_key <- paste0(".boudewyn_", table_name)
   if (!is.null(.pkgEnv[[cached_key]])) return(.pkgEnv[[cached_key]])
 
-  urls <- list(
-    table3    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table3.csv",
-    table6_tb = "https://nfi.nfis.org/resources/biomass_models/appendix2_table6_tb.csv"
-  )
+  urls <- setNames(
+    as.list(paste0("https://nfi.nfis.org/resources/biomass_models/appendix2_table", 3:7, ".csv")),
+    paste0("table", 3:7))
   url <- urls[[table_name]]
   if (is.null(url)) stop("Unknown Boudewyn table: '", table_name, "'")
 
@@ -64,9 +76,12 @@ loadBoudewynTable <- function(table_name, dir = NULL) {
   # An explicit dir is the only place looked in, so the working directory cannot mix in another
   # project's tables
   dlDir <- if (is.null(dir)) "inputs" else dir
-  candidates <- if (!is.null(dir)) file.path(dir, fname) else c(
-    file.path("inputs", fname),
-    file.path(Sys.getenv("TESTTHAT_WD"), "inputs", fname)
+  # either name: boudewyn_<table>.csv (pre-downloaded) or the source's appendix2_<table>.csv (as
+  # prepInputs saves it)
+  fnames <- c(fname, basename(url))
+  candidates <- if (!is.null(dir)) file.path(dir, fnames) else c(
+    file.path("inputs", fnames),
+    file.path(Sys.getenv("TESTTHAT_WD"), "inputs", fnames)
   )
   localPath <- candidates[file.exists(candidates)][1]
 
@@ -92,62 +107,55 @@ loadBoudewynTable <- function(table_name, dir = NULL) {
 
 # ── Biomass → Volume Conversion ─────────────────────────────────────────────
 
-# boudewynCoefficients(): the Table 6_tb and Table 3 coefficient rows boudewynBiomassToVol() uses
-# for one CanFI species, jurisdiction and ecozone. Also part of each cached curve's inputsKey, so
-# corrected coefficients rebuild the curves that used them.
+# boudewynCoefficients(): the Table 3 to 7 rows boudewynBiomassToVol() uses for one CanFI species,
+# jurisdiction and ecozone (CBMutils::boudewynParamsM3()). Also part of each cached curve's
+# inputsKey, so corrected coefficients rebuild the curves that used them.
 boudewynCoefficients <- function(canfi_species, juris_id, ecozone) {
-  # Column names in NFIS appendix2_table6_tb.csv:
-  #   juris_id, ecozone, canfi_spec, genus, species, variety,
-  #   a1, a2, a3, b1, b2, b3, c1, c2, c3, count
-  t6 <- loadBoudewynTable("table6_tb")
-  t6_row <- t6[t6$canfi_spec == canfi_species &
-               t6$juris_id   == juris_id      &
-               t6$ecozone    == ecozone, ]
-  if (nrow(t6_row) == 0) {
-    stop("No Boudewyn Table 6_tb params for canfi_species=", canfi_species,
-         ", juris_id=", juris_id, ", ecozone=", ecozone)
-  }
-  # Column names in NFIS appendix2_table3.csv:
-  #   juris_id, ecozone, canfi_species, genus, species, variety, a, b, volm, count, rmse
-  t3 <- loadBoudewynTable("table3")
-  t3_row <- t3[t3$canfi_species == canfi_species &
-               t3$juris_id      == juris_id       &
-               t3$ecozone       == ecozone, ]
-  if (nrow(t3_row) == 0) {
-    stop("No Boudewyn Table 3 params for canfi_species=", canfi_species,
-         ", juris_id=", juris_id, ", ecozone=", ecozone)
-  }
-  list(t6 = t6_row[1, c("a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3")],
-       t3 = t3_row[1, c("a", "b")])
+  tables <- setNames(lapply(paste0("table", 3:7), loadBoudewynTable), paste0("table", 3:7))
+  CBMutils::boudewynParamsM3(canfi_species, juris_id, ecozone, bTables = tables)
 }
 
-boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone) {
-  # Input:  ageB — data.frame(age, B_gm2)  where B_gm2 is total AGB in g/m²
-  # Output: data.frame(age, vol_m3ha)
-
-  B_tha <- ageB$B_gm2 / 100   # g/m² → tonnes/ha
-  coefs <- boudewynCoefficients(canfi_species, juris_id, ecozone)
-
-  # ── Step 1: Table 6_tb — merchantable stemwood fraction (pstem) ──────────
-  r <- coefs$t6
-
-  # Multinomial logistic model — proportion of total AGB that is merchantable stemwood
-  lB5   <- log(B_tha + 5)
-  denom <- 1 +
-    exp(r$a1 + r$a2 * B_tha + r$a3 * lB5) +
-    exp(r$b1 + r$b2 * B_tha + r$b3 * lB5) +
-    exp(r$c1 + r$c2 * B_tha + r$c3 * lB5)
-  pstem <- 1 / denom
-  b_m   <- B_tha * pstem   # merchantable stemwood biomass (tonnes/ha)
-
-  # ── Step 2: Inverse Table 3 — merchantable volume ───────────────────────
-  r3 <- coefs$t3
-
-  # Inverse power equation: vol = (b_m / a)^(1/b)
-  # Guard against b_m <= 0 or a <= 0 (yields 0 volume)
-  vol <- ifelse(b_m > 0 & r3$a > 0,
-                (b_m / r3$a) ^ (1 / r3$b),
-                0)
-
-  data.frame(age = ageB$age, vol_m3ha = pmax(0, vol))
+# boudewynBiomassToVol(): merchantable volume curve from a single-species biomass trajectory.
+# Input:  ageB, data.frame(age, B_gm2), B_gm2 total above ground biomass (g/m2)
+# Output: data.frame(age, vol_m3ha, lowConfidence)
+# The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7;
+# CBMutils::AGBtoM3()). Where the forward curve dips, one biomass matches several volumes (an
+# ambiguous range, between the dip's trough biomass Bl and peak biomass Bu). Biomass cannot pick
+# one, so the volume blends from the smallest match (at Bl) to the largest (at Bu) with the
+# position of the biomass in the range: vol + (volMax - vol) * (B - Bl) / (Bu - Bl). This is
+# continuous and rising in biomass and does not depend on the trajectory. Below minMerchAge the
+# volume is 0: biomass says nothing about merchantable volume before trees reach merchantable size.
+# Missing or unreachable biomass gives volume 0, with a warning.
+# lowConfidence: ambiguous, outside the Boudewyn models' data range (Table 7 vol_min, Table 3
+# volm), or missing biomass.
+boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L) {
+  if (length(minMerchAge) != 1 || is.na(minMerchAge)) stop("minMerchAge must be a single non-missing number")
+  minMerchAge <- as.integer(minMerchAge)
+  params <- boudewynCoefficients(canfi_species, juris_id, ecozone)
+  B <- ageB$B_gm2 / 100                                 # g/m2 -> t/ha
+  inv <- CBMutils::AGBtoM3(B, params)
+  vol <- inv$vol
+  amb <- which(inv$ambiguous %in% TRUE)
+  if (length(amb) > 0) {
+    # trough and peak biomass of the dip between each point's smallest and largest match
+    edges <- vapply(amb, function(i) {
+      v <- seq(inv$vol[i], inv$volMax[i], length.out = 401)
+      f <- CBMutils::m3ToAGB(v, params)
+      lo <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.min(f) - 1):min(401, which.min(f) + 1)]))$objective
+      hi <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.max(f) - 1):min(401, which.max(f) + 1)]), maximum = TRUE)$objective
+      c(min(lo, f), max(hi, f))
+    }, numeric(2))
+    w <- (B[amb] - edges[1, ]) / (edges[2, ] - edges[1, ])
+    vol[amb] <- inv$vol[amb] + pmin(pmax(w, 0), 1) * (inv$volMax[amb] - inv$vol[amb])
+  }
+  young <- ageB$age < minMerchAge
+  vol[young] <- 0
+  unresolved <- is.na(vol)
+  if (any(unresolved)) {
+    warning("boudewynBiomassToVol: ", sum(unresolved), " age(s) with missing or unreachable biomass; ",
+            "volume set to 0 and flagged low confidence")
+    vol[unresolved] <- 0
+  }
+  data.frame(age = ageB$age, vol_m3ha = pmax(0, vol),
+             lowConfidence = (inv$lowConfidence & !young & vol > 0) %in% TRUE | unresolved)
 }
