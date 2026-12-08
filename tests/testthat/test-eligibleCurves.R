@@ -35,7 +35,7 @@ test_that("with an unchanged configuration every cached curve is eligible and th
                 "Pice_mar|med|ECO_1"  = cachedCurve("Pice_mar|med|ECO_1", 70),
                 "Pice_mar|low|ECO_2"  = cachedCurve("Pice_mar|low|ECO_2", 30))
   expect_identical(eligible(cache), cache)
-  expect_identical(ws3CurvesToYieldCurves(eligible(cache), "BC"), ws3CurvesToYieldCurves(cache, "BC"))
+  expect_identical(ws3CurvesToYieldCurves(eligible(cache), "BC", source = ytSource), ws3CurvesToYieldCurves(cache, "BC", source = ytSource))
   expect_identical(eligible(list()), list())
 })
 
@@ -47,7 +47,7 @@ test_that("a BC-built cached curve is not published after switching to AB (Codex
                 "Pice_mar|low|ECO_1"  = cachedCurve("Pice_mar|low|ECO_1", 50, juris = "AB"))
   ab <- eligible(cache, juris = "AB")
   expect_identical(names(ab), "Pice_mar|low|ECO_1")
-  yc <- ws3CurvesToYieldCurves(ab, "AB")
+  yc <- ws3CurvesToYieldCurves(ab, "AB", source = ytSource)
   expect_false("Pice_mar|high|ECO_1" %in% yc$curveID)   # a classifier asking for it gets no exact hit
   expect_equal(max(yc$volume), 50)
   # and the other way round: back to BC, the AB curve is left out
@@ -90,7 +90,7 @@ test_that("curves that cannot be keyed now are left out; species not yet supplie
   expect_identical(names(eligible(cache)), "Pice_mar|med|ECO_1")
   expect_length(eligible(cache, species = NULL), 0L)
   expect_length(eligible(cache, speciesEcoregion = NULL), 0L)
-  expect_identical(ws3CurvesToYieldCurves(eligible(cache, species = NULL), "BC"),
+  expect_identical(ws3CurvesToYieldCurves(eligible(cache, species = NULL), "BC", source = ytSource),
                    integrationSchemas::newYieldCurves())
   expect_error(eligible(cache, ecozone = 1.5), "boudewynEcozone")
 })

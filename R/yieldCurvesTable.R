@@ -6,8 +6,18 @@
 #         curve without an inputsKey. Each curve's own jurisdiction is the `|juris=XX|` field of its
 #         inputsKey, because cached curves can have been built under another jurisdiction.
 # Returns a validated yieldCurves data.table, rows in names(curves) order, then age.
+# source: the `source` string of every row, yieldCurvesSource(): the module's name and running version.
 # biomass: B_gm2 / 100 (g/m2 -> Mg/ha). Extra column lowConfidence is kept.
-.yieldCurvesSource <- "biomass_yieldTablesWS3 0.3.0"
+
+# yieldCurvesSource(): "biomass_yieldTablesWS3 <version>", the version being the module's
+# defineModule() version: from the simList's module metadata when `sim` is given (the running
+# module), else `version`.
+yieldCurvesSource <- function(sim = NULL, version = NULL) {
+  if (!is.null(sim)) version <- SpaDES.core::moduleVersion("biomass_yieldTablesWS3", sim = sim)
+  if (length(version) != 1L || is.na(version) || !nzchar(as.character(version)))
+    stop("yieldCurvesSource: needs the module version (sim or version)")
+  paste("biomass_yieldTablesWS3", as.character(version))
+}
 
 .curveJuris <- function(curve, juris) {
   key <- attr(curve, "inputsKey")
@@ -15,7 +25,8 @@
   if (length(m) == 2L && nzchar(m[2])) m[2] else juris
 }
 
-ws3CurvesToYieldCurves <- function(curves, juris) {
+ws3CurvesToYieldCurves <- function(curves, juris, source) {
+  stopifnot(is.character(source), length(source) == 1L, !is.na(source), nzchar(source))
   if (length(curves) == 0L) return(integrationSchemas::newYieldCurves())
   parts <- lapply(names(curves), function(key) {
     cv <- curves[[key]]
@@ -24,7 +35,7 @@ ws3CurvesToYieldCurves <- function(curves, juris) {
       age           = as.integer(cv$age),
       volume        = as.numeric(cv$vol_m3ha),
       biomass       = as.numeric(cv$B_gm2) / 100,
-      source        = .yieldCurvesSource,
+      source        = source,
       volumeTotal   = NA_real_,
       native        = "biomass",
       conversion    = "Boudewyn2007 exact inverse (CBMutils::AGBtoM3)",

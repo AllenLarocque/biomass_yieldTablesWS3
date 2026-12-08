@@ -1,3 +1,13 @@
+# biomass_yieldTablesWS3 0.3.2
+
+## Bug fixes
+
+* The `source` column of `yieldCurves` now names the running module's version
+  (`"biomass_yieldTablesWS3 <version>"`, the version read from the module's `defineModule()`
+  metadata through the simList, `yieldCurvesSource()`), instead of a hard-coded
+  `"biomass_yieldTablesWS3 0.3.0"` (0.3.1 stamped its tables 0.3.0). No other column changes.
+  `ws3CurvesToYieldCurves()` takes the string as a new argument `source`.
+
 # biomass_yieldTablesWS3 0.3.1
 
 ## Bug fixes
