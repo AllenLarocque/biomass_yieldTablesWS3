@@ -615,3 +615,30 @@ test_that("the main method's NA-onset warning and a comparison method's own NA o
   expect_length(grep(paste0("'", methodId(main), "'"), onsetW, fixed = TRUE), 1L)   # the main call's
   expect_length(grep("'otherOnset'", onsetW, fixed = TRUE), 1L)                     # the comparison call's
 })
+
+# ── pin round (biomassVolumeConversion 6221dc1: paramVersion covers every file of a set) ─────────
+
+test_that("module: one edited Table 6_tb coefficient changes the key's version and rebuilds under boudewynSplit", {
+  inDir <- ytFixtureDir(); outDir <- tempfile("ytOut")
+  sim1 <- suppressMessages(runYT(inputPath = inDir, outputPath = outDir))
+  key1 <- attr(sim1$ws3YieldCurves[[1]], "inputsKey")
+  n <- length(sim1$ws3YieldCurves)
+  # one coefficient (a1) of Pice_gla BC/9 in Table 6_tb, in the same input folder
+  f6 <- file.path(inDir, "appendix2_table6_tb.csv")
+  lines <- readLines(f6)
+  i <- grep("^BC,9,105,PICE,GLA,,", lines)
+  expect_length(i, 1L)
+  lines[i] <- sub("^BC,9,105,PICE,GLA,,-1.636758,", "BC,9,105,PICE,GLA,,-1.536758,", lines[i])
+  writeLines(lines, f6)
+  msgs <- testthat::capture_messages(sim2 <- runYT(inputPath = inDir, outputPath = outDir))
+  key2 <- attr(sim2$ws3YieldCurves[[names(sim1$ws3YieldCurves)[1]]], "inputsKey")
+  pv <- function(k) sub(".*\\|conv=boudewynSplit\\|", "", k)
+  expect_false(identical(pv(key1), pv(key2)))
+  expect_match(pv(key2), "^NFI-current@[0-9a-f]{8};tableMerch@[0-9a-f]{8}$")
+  expect_identical(sub(";.*", "", pv(key1)) == sub(";.*", "", pv(key2)), FALSE)   # the NFI set's version
+  expect_identical(sub(".*;", "", pv(key1)), sub(".*;", "", pv(key2)))           # tableMerch unchanged
+  expect_true(any(grepl(sprintf("%d of them cached from different inputs", n), msgs)))
+  gla <- grep("^Pice_gla", unique(sim2$yieldCurves$curveID), value = TRUE)
+  expect_false(isTRUE(all.equal(sim1$yieldCurves[curveID %in% gla]$volume,
+                                sim2$yieldCurves[curveID %in% gla]$volume)))
+})

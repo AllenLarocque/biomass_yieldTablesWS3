@@ -289,7 +289,7 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
   m
 }
 
-# The package's NA AGB input warning (merchVolume(), biomassVolumeConversion 4b22ff2:
+# The package's NA AGB input warning (merchVolume(), biomassVolumeConversion 4b22ff2 to 6221dc1:
 # sprintf("%d NA value(s) in `AGB` set to 0 volume.", n)), matched as the whole message, so a
 # method's own warning that merely contains the phrase is not taken for it
 .isAGBNAWarning <- function(w)

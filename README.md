@@ -45,10 +45,10 @@ their documentation are in that package; the built-in ones are:
   nothing and runs offline. The conversion method's id (its registered name, or
   `<name>#<digest of its definition>` for a modified or custom method) and the versions of its own
   tables (`paramVersion`) are part of each cached curve's `inputsKey`: another method, an edited
-  method or a new table version rebuilds the curves. With `biomassVolumeConversion` at 4b22ff2 the
-  version of each NFI set (`nfi_current`, `nfi_2007`) covers only its Table 3 file; with the
-  package's fix it covers every file of the set. `tableMerch`'s version already covers its whole
-  file (or the normalised table). The method id covers code only, not values a function captures
+  method or a new table version rebuilds the curves. With `biomassVolumeConversion` 0.1.0
+  (pinned commit 6221dc1) the version of each NFI set (`nfi_current`, `nfi_2007`) covers every file
+  of the set, and `tableMerch`'s version its whole file (or the normalised table), so an edit of
+  any table file a method uses (e.g. one Table 6_tb coefficient) rebuilds its curves. The method id covers code only, not values a function captures
   from its environment nor what a registered name points to: after changing those, clear the
   curve cache (`ws3YieldCurves.rds` in the output path), or select a registered method under a new
   method name (an unregistered, custom method can also get a new label).

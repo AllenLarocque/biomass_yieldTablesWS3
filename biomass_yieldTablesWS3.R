@@ -12,7 +12,7 @@ defineModule(sim, list(
   documentation = list(),
   reqdPkgs    = list("data.table", "digest", "terra", "reproducible",
                      "AllenLarocque/CBMutils@99809d2932da8738143749a65c7ac57a5df74346",
-                     "AllenLarocque/biomassVolumeConversion@4b22ff211a1f6d8506e5d6ac9fa97c4267915193",
+                     "AllenLarocque/biomassVolumeConversion@6221dc15e3795506f68ce1e8ab47d34a5021a3d4",
                      "AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a (>= 0.5.0)"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
