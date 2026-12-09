@@ -202,7 +202,10 @@ boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerc
 # behind a placeholder first method (so the package's failure rule for extra methods applies to
 # every one of them; the placeholder's block is dropped): a comparison method that fails for a
 # curve's key gives NA rows there; such failures are gathered into one warning per method, and the
-# run continues. One message per curve gives the largest ratio between methods (.largestRatio()).
+# run continues. The package's NA AGB warning is given once per curve (by the conversion method's
+# call); every other warning of the comparison call, its NA-onset warning (which names the
+# comparison methods) and the methods' own warnings, passes through. One message per curve gives
+# the largest ratio between methods (.largestRatio()).
 compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, compareTables = tables) {
   main <- method
   main$name <- methodId(method)   # distinct from a registered method of the same name
@@ -214,19 +217,19 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
     x <- data.table::data.table(AGB = cv$B_gm2 / 100, age = as.integer(cv$age),
                                 canfi_species = as.integer(bk$canfi_species), juris_id = bk$juris_id,
                                 ecozone = as.integer(bk$ecozone))
-    mainOnsetNA <- FALSE
-    out <- withCallingHandlers(
-      biomassVolumeConversion::merchVolume(x, main, tables = tables,
-                                           minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
-      warning = function(w) if (.isOnsetNAWarning(w)) mainOnsetNA <<- TRUE)
+    out <- biomassVolumeConversion::merchVolume(x, main, tables = tables,
+                                                minMerchAge = as.integer(minMerchAge), intermediates = TRUE)
     if (length(compare)) {
       cmp <- withCallingHandlers(
         biomassVolumeConversion::merchVolume(x, c(list(placeholder), compare),
                                              tables = compareTables,
                                              minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
         warning = function(w) {
-          # the package's input warnings were already given by the conversion method's call
-          if (.isAGBNAWarning(w) || (mainOnsetNA && .isOnsetNAWarning(w))) invokeRestart("muffleWarning")
+          # failures go to the mvMethodFailure handler below (this handler runs first)
+          if (inherits(w, "mvMethodFailure")) return()
+          # the package's NA AGB warning was already given by the conversion method's call; its
+          # NA-onset warning is not muffled: it names the comparison methods, so it is no duplicate
+          if (.isAGBNAWarning(w)) invokeRestart("muffleWarning")
         },
         mvMethodFailure = function(w) {
           f <- failed[[w$method]]
@@ -286,10 +289,11 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
   m
 }
 
-# The package's input warnings (merchVolume(), biomassVolumeConversion 4b22ff2): NA AGB, and NA
-# from the onset rule
-.isAGBNAWarning <- function(w) grepl("NA value(s) in `AGB`", conditionMessage(w), fixed = TRUE)
-.isOnsetNAWarning <- function(w) startsWith(conditionMessage(w), "The onset rule gave NA")
+# The package's NA AGB input warning (merchVolume(), biomassVolumeConversion 4b22ff2:
+# sprintf("%d NA value(s) in `AGB` set to 0 volume.", n)), matched as the whole message, so a
+# method's own warning that merely contains the phrase is not taken for it
+.isAGBNAWarning <- function(w)
+  grepl("^[0-9]+ NA value\\(s\\) in `AGB` set to 0 volume\\.$", conditionMessage(w))
 
 # .largestRatio(): text of the largest ratio between methods in one curve's comparison rows: at each
 # age with at least two finite, positive volumes and a largest volume of at least 1 m3/ha, their

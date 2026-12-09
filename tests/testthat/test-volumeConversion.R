@@ -563,3 +563,55 @@ test_that("an input warning (NA AGB) is given once per curve, comparison failure
   expect_length(grep("NA value(s) in `AGB`", w2, fixed = TRUE), 1L)
   expect_length(grep("comparison method 'boudewynSplit'", w2, fixed = TRUE), 1L)
 })
+
+# ── fix round 4 ─────────────────────────────────────────────────────────────────────────────────
+
+# a comparison method from a function, with a label (no registration)
+ytCmpMethod <- function(f, label) {
+  attr(f, "label") <- label
+  biomassVolumeConversion::merchVolumeMethod(f)
+}
+
+test_that("a comparison method whose error names `AGB` NA values still gives the ytCompareFailure warning", {
+  trj <- ytMockTrajectories(60L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)
+  bad <- ytCmpMethod(function(x, tables) stop("2 NA value(s) in `AGB` set to 0 volume."), "errsLikeAGB")
+  main <- biomassVolumeConversion::merchVolumeMethod("boudewynSplit")
+  w <- testthat::capture_warnings(cmp <- suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    main, list(bad), ytFixtureTables(), 15L)))
+  expect_length(grep("comparison method 'errsLikeAGB'", w, fixed = TRUE), 1L)
+  expect_true(all(is.na(cmp[method == "errsLikeAGB"]$volume)))
+})
+
+test_that("a comparison method's own warning that names `AGB` NA values is passed through", {
+  trj <- ytMockTrajectories(60L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)
+  noisy <- ytCmpMethod(function(x, tables) {
+    warning("my method: NA value(s) in `AGB` were seen upstream")
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  }, "noisy")
+  main <- biomassVolumeConversion::merchVolumeMethod("boudewynSplit")
+  w <- testthat::capture_warnings(suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    main, list(noisy), ytFixtureTables(), 15L)))
+  expect_length(grep("my method: NA value(s) in `AGB` were seen upstream", w, fixed = TRUE), 1L)
+})
+
+test_that("the main method's NA-onset warning and a comparison method's own NA onset give both warnings", {
+  trj <- ytMockTrajectories(60L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)
+  naOnset <- function(x, tables, minMerchAge) ifelse(x$age == 40L, NA, x$age >= minMerchAge)
+  main <- biomassVolumeConversion::merchVolumeMethod("boudewynSplit")
+  main$onset <- naOnset
+  other <- ytCmpMethod(function(x, tables)
+    data.table::data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB), "otherOnset")
+  other$onset <- naOnset
+  w <- testthat::capture_warnings(suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    main, list(other), ytFixtureTables(), 15L)))
+  onsetW <- grep("The onset rule gave NA", w, fixed = TRUE, value = TRUE)
+  expect_length(onsetW, 2L)
+  expect_length(grep(paste0("'", methodId(main), "'"), onsetW, fixed = TRUE), 1L)   # the main call's
+  expect_length(grep("'otherOnset'", onsetW, fixed = TRUE), 1L)                     # the comparison call's
+})
