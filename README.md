@@ -45,14 +45,19 @@ their documentation are in that package; the built-in ones are:
   nothing and runs offline. The conversion method's id (its registered name, or
   `<name>#<digest of its definition>` for a modified or custom method) and the versions of its own
   tables (`paramVersion`) are part of each cached curve's `inputsKey`: another method, an edited
-  method or a new table version rebuilds the curves. With `biomassVolumeConversion` at 4b22ff2 a
-  table set's version covers only its Table 3 file; with the package's fix it covers every file of
-  the set.
+  method or a new table version rebuilds the curves. With `biomassVolumeConversion` at 4b22ff2 the
+  version of each NFI set (`nfi_current`, `nfi_2007`) covers only its Table 3 file; with the
+  package's fix it covers every file of the set. `tableMerch`'s version already covers its whole
+  file (or the normalised table). The method id covers code only, not values a function captures
+  from its environment nor what a registered name points to: after changing those, use a new name
+  or clear the curve cache (`ws3YieldCurves.rds` in the output path).
 - `yieldCurves$conversion` is the method's label, with " (modified)" appended for a method that
   carries a registered name or label without being that registered method.
 - `volumeConversionCompare` (default empty) names further methods: every published curve is also
   converted with them, into `yieldCurvesCompare`, with one log line per curve giving the largest
-  volume ratio between the methods (max / min of the positive volumes at an age). A comparison
+  volume ratio between the methods (max / min of the positive volumes at an age, over ages where
+  the largest is at least 1 m³/ha). The conversion method's rows use the same tables as its
+  curves and equal `yieldCurves`. A comparison
   method that fails for some species keys warns and gets `NA` volumes; the run continues. A
   failure to fetch a comparison method's tables stops init.
 - Version 0.1.0 used the Table 6_tb stemwood share of biomass as merchantable-tree stemwood and

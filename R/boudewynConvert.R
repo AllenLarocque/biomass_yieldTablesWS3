@@ -193,17 +193,19 @@ boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerc
 #   keys:   boudewynKeysForSpecies() of the curves' species (named by species)
 #   method, compare: resolveVolumeConversion()'s method and comparison methods (`compare` may be
 #           empty: then only the conversion method's block)
-#   tables: a tables object with the sets of all these methods
+#   tables: the conversion method's own tables, the ones its curves were built with
+#   compareTables: a tables object with the sets of the comparison methods (default `tables`)
 # Returns data.table(curveID, age, method, volume, stem, merchStem): per curve, one block per method
 # (the conversion method first, then `compare` in order); `method` is methodId(). The conversion
-# method's block is the curve itself (the same merchVolume() call on the same rows). One
-# merchVolume() call per curve, in comparison mode: a comparison method that fails for a curve's key
-# gives NA rows there; such failures are gathered into one warning per method, and the run
-# continues. One message per curve gives the largest ratio between methods (.largestRatio()).
-compareCurves <- function(curves, keys, method, compare, tables, minMerchAge) {
+# method's block is the curve itself: the same merchVolume() call on the same rows with the same
+# tables. The comparison methods run in one more merchVolume() call per curve, in comparison mode
+# behind a placeholder first method (so the package's failure rule for extra methods applies to
+# every one of them; the placeholder's block is dropped): a comparison method that fails for a
+# curve's key gives NA rows there; such failures are gathered into one warning per method, and the
+# run continues. One message per curve gives the largest ratio between methods (.largestRatio()).
+compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, compareTables = tables) {
   main <- method
   main$name <- methodId(method)   # distinct from a registered method of the same name
-  methods <- c(list(main), compare)
   failed <- list()   # method -> list(keys, keyCurves, wholeCurves, error)
   parts <- lapply(names(curves), function(id) {
     cv <- curves[[id]]
@@ -211,22 +213,28 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge) {
     x <- data.table::data.table(AGB = cv$B_gm2 / 100, age = as.integer(cv$age),
                                 canfi_species = as.integer(bk$canfi_species), juris_id = bk$juris_id,
                                 ecozone = as.integer(bk$ecozone))
-    out <- withCallingHandlers(
-      biomassVolumeConversion::merchVolume(x, if (length(methods) == 1L) methods[[1L]] else methods,
-                                           tables = tables, minMerchAge = as.integer(minMerchAge),
-                                           intermediates = TRUE),
-      mvMethodFailure = function(w) {
-        f <- failed[[w$method]]
-        if (is.null(f)) f <- list(keys = character(), keyCurves = character(),
-                                  wholeCurves = character(), error = w$error[1])
-        if (length(w$keys)) {
-          f$keys <- unique(c(f$keys, w$keys)); f$keyCurves <- c(f$keyCurves, id)
-        } else {
-          f$wholeCurves <- c(f$wholeCurves, id)
-        }
-        failed[[w$method]] <<- f
-        invokeRestart("muffleWarning")
-      })
+    out <- biomassVolumeConversion::merchVolume(x, main, tables = tables,
+                                                minMerchAge = as.integer(minMerchAge),
+                                                intermediates = TRUE)
+    if (length(compare)) {
+      cmp <- withCallingHandlers(
+        biomassVolumeConversion::merchVolume(x, c(list(.comparePlaceholder()), compare),
+                                             tables = compareTables,
+                                             minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
+        mvMethodFailure = function(w) {
+          f <- failed[[w$method]]
+          if (is.null(f)) f <- list(keys = character(), keyCurves = character(),
+                                    wholeCurves = character(), error = w$error[1])
+          if (length(w$keys)) {
+            f$keys <- unique(c(f$keys, w$keys)); f$keyCurves <- c(f$keyCurves, id)
+          } else {
+            f$wholeCurves <- c(f$wholeCurves, id)
+          }
+          failed[[w$method]] <<- f
+          invokeRestart("muffleWarning")
+        })
+      out <- data.table::rbindlist(list(out, cmp[cmp$method != .placeholderName]), use.names = TRUE)
+    }
     res <- data.table::data.table(curveID = id, age = out$age, method = out$method,
                                   volume = out$vol, stem = out$stem, merchStem = out$merchStem)
     message("biomass_yieldTablesWS3: ", id, ": ", .largestRatio(res))
@@ -254,19 +262,30 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge) {
   out
 }
 
+# .comparePlaceholder(): a first method for the comparison call that returns 0 for every row; it
+# lets every comparison method run as an "extra" method of merchVolume(), whose failures warn
+.placeholderName <- ".ytComparePlaceholder"
+.comparePlaceholder <- function() {
+  f <- function(x, tables) data.table::data.table(vol = numeric(nrow(x)), lowConfidence = FALSE,
+                                                  stem = numeric(nrow(x)), merchStem = numeric(nrow(x)))
+  attr(f, "label") <- .placeholderName
+  biomassVolumeConversion::merchVolumeMethod(f)
+}
+
 # .largestRatio(): text of the largest ratio between methods in one curve's comparison rows: at each
-# age with at least two finite, positive volumes, their max / min; the largest over the ages.
+# age with at least two finite, positive volumes and a largest volume of at least 1 m3/ha, their
+# max / min; the largest over those ages (near-zero volumes would give meaningless ratios).
 .largestRatio <- function(res) {
   ok <- is.finite(res$volume) & res$volume > 0
   best <- NULL
   for (a in unique(res$age[ok])) {
     r <- res[ok & res$age == a]
-    if (nrow(r) < 2L) next
+    if (nrow(r) < 2L || max(r$volume) < 1) next
     ratio <- max(r$volume) / min(r$volume)
     if (is.null(best) || ratio > best$ratio)
       best <- list(ratio = ratio, age = a, hi = r[which.max(r$volume)], lo = r[which.min(r$volume)])
   }
-  if (is.null(best)) return("no age where two methods have a positive volume")
+  if (is.null(best)) return("no age where two methods have a positive volume and one has at least 1 m3/ha")
   sprintf("largest volume ratio between methods %.3f at age %d (%s %.1f / %s %.1f m3/ha)",
           best$ratio, as.integer(best$age), best$hi$method, best$hi$volume, best$lo$method,
           best$lo$volume)

@@ -365,11 +365,13 @@ test_that("module: the volumeConversionMethod input object overrides the paramet
 quietFn <- function(expr) withCallingHandlers(expr, warning = function(w)
   if (grepl("has been added to the simList", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning"))
 
-test_that(".largestRatio: the largest max/min over the ages with at least two positive volumes", {
-  res <- data.table(curveID = "a", age = rep(c(40L, 41L), each = 3L), method = rep(c("A", "B", "C"), 2L),
-                    volume = c(20, 2, 0, 6, 4, 3))
-  expect_match(.largestRatio(res), "10.000 at age 40 (A 20.0 / B 2.0", fixed = TRUE)
-  res$volume <- c(NA, 2, 0, 0, 4, 0)
+test_that(".largestRatio: the largest max/min over the ages with two positive volumes, the largest >= 1 m3/ha", {
+  res <- data.table(curveID = "a", age = rep(c(40L, 41L, 42L), each = 3L), method = rep(c("A", "B", "C"), 3L),
+                    volume = c(20, 2, 0, 6, 4, 3, 0.9, 0.001, 0))
+  expect_match(.largestRatio(res), "10.000 at age 40 (A 20.0 / B 2.0", fixed = TRUE)   # age 42 (900x) left out
+  res$volume[1] <- 1; res$volume[2] <- 0.5
+  expect_match(.largestRatio(res), "2.000 at age 40", fixed = TRUE)                     # exactly 1 m3/ha counts
+  res$volume <- c(NA, 2, 0, 0, 4, 0, 0.9, 0.5, 0)
   expect_match(.largestRatio(res), "no age where two methods")
 })
 
@@ -377,10 +379,11 @@ test_that("a whole-call failure without failing keys says so in the warning", {
   trj <- ytMockTrajectories(40L)
   cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)   # before the mock
   real <- biomassVolumeConversion::merchVolume
-  testthat::local_mocked_bindings(merchVolume = function(...) {
-    out <- real(...)
-    warning(warningCondition("whole call failed", method = "boudewynHybrid", keys = character(),
-                             error = "whole call failed", class = "mvMethodFailure"))
+  testthat::local_mocked_bindings(merchVolume = function(x, method, ...) {
+    out <- real(x, method, ...)
+    if (is.list(method) && !inherits(method, "mvMethod"))   # the comparison call only
+      warning(warningCondition("whole call failed", method = "boudewynHybrid", keys = character(),
+                               error = "whole call failed", class = "mvMethodFailure"))
     out
   }, .package = "biomassVolumeConversion")
   r <- resolveVolumeConversion("boudewynSplit", "boudewynHybrid")
@@ -475,4 +478,47 @@ test_that("module: a table-free override runs offline, with an empty input folde
   expect_identical(unique(sim$yieldCurves$conversion), "half")
   expect_true(all(grepl("\\|conv=half#[0-9a-f]{8}\\|none$", vapply(sim$ws3YieldCurves, attr, "", "inputsKey"))))
   expect_length(list.files(inDir, recursive = TRUE), 0L)
+})
+
+# ── fix round 2 ─────────────────────────────────────────────────────────────────────────────────
+
+test_that("module: the main block of yieldCurvesCompare uses the curve's own tables (Codex re-review)", {
+  # a table-free method whose volume depends on the tables it receives: x2 when tableMerch is there
+  f <- function(x, tables) {
+    k <- if (is.null(tables$tableMerch)) 1 else 2
+    data.table::data.table(vol = k * x$AGB, lowConfidence = FALSE, stem = k * x$AGB, merchStem = k * 0.5 * x$AGB)
+  }
+  attr(f, "label") <- "tableSensitive"
+  sim <- quietFn(suppressMessages(runYT(list(volumeConversionCompare = "boudewynSplit"),
+                                        objects = list(volumeConversionMethod = f))))
+  cmp <- sim$yieldCurvesCompare
+  id <- unique(cmp$method)[1]
+  expect_match(id, "^tableSensitive#")
+  expect_identical(unique(cmp$method), c(id, "boudewynSplit"))
+  own <- merge(cmp[method == id], sim$yieldCurves[, .(curveID, age, ycVolume = volume, biomass)],
+               by = c("curveID", "age"))
+  expect_identical(nrow(own), nrow(sim$yieldCurves))
+  expect_identical(own$volume, own$ycVolume)
+  expect_true(any(own$volume > 0))
+  # intermediates from the same call: stem = AGB (factor 1), merchStem = AGB / 2 where volume > 0
+  pos <- own$volume > 0
+  expect_equal(own$stem[pos], own$biomass[pos])
+  expect_equal(own$merchStem[pos], own$biomass[pos] / 2)
+})
+
+test_that("documented: method identity is code only (captured values and registry contents are not in it)", {
+  mk <- function(k) { f <- function(x, tables) data.table::data.table(vol = k * x$AGB, lowConfidence = FALSE,
+                                                                      stem = x$AGB, merchStem = x$AGB)
+                      attr(f, "label") <- "mine"; f }
+  expect_identical(methodId(biomassVolumeConversion::merchVolumeMethod(mk(1))),
+                   methodId(biomassVolumeConversion::merchVolumeMethod(mk(2))))
+  # a method re-registered under the same name keeps the bare name as id
+  on.exit(asNamespace("biomassVolumeConversion")$unregisterMerchVolumeMember("method", "ytTmp"))
+  biomassVolumeConversion::registerMerchVolumeMethod("ytTmp", list(chain = mk(1), label = "tmp"))
+  id1 <- methodId(biomassVolumeConversion::merchVolumeMethod("ytTmp"))
+  biomassVolumeConversion::registerMerchVolumeMethod("ytTmp", list(chain = function(x, tables)
+    data.table::data.table(vol = 3 * x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB),
+    label = "tmp"), overwrite = TRUE)
+  expect_identical(id1, "ytTmp")
+  expect_identical(methodId(biomassVolumeConversion::merchVolumeMethod("ytTmp")), "ytTmp")
 })

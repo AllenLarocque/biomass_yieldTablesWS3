@@ -38,7 +38,9 @@ defineModule(sim, list(
                           "'boudewynInverse': exact inverse of the Boudewyn et al. (2007) chain, the",
                           "conversion of module versions 0.2 to 0.3. 'boudewynHybrid': 6_tb stemwood,",
                           "inverse of eq. 2-3 and 1. The input object volumeConversionMethod overrides",
-                          "it")),
+                          "it. Cached curves are keyed by the method's name: after re-registering a",
+                          "method (or one of its stages) under the same name with other code, use a",
+                          "new name or clear the curve cache (outputPath/ws3YieldCurves.rds)")),
     defineParameter("volumeConversionCompare", "character", character(0), NA, NA,
                     paste("Further biomassVolumeConversion methods to convert every published curve",
                           "with, for comparison: they fill the output yieldCurvesCompare and do not",
@@ -57,7 +59,13 @@ defineModule(sim, list(
                        "method object (merchVolumeMethod()), method list or whole-chain function",
                        "function(x, tables), resolved with biomassVolumeConversion::merchVolumeMethod().",
                        "When supplied it overrides the parameter volumeConversion (with a message).",
-                       "Its tables must be ones merchVolumeTables() loads, or none"), NA)
+                       "Its tables must be ones merchVolumeTables() loads, or none. Cached curves are",
+                       "keyed by a digest of the method's code (and its stage and onset names), not",
+                       "of values its functions capture from their environment nor of what a",
+                       "registered name points to: after changing such a captured value (e.g.",
+                       "mk(1) to mk(2) from a function factory) or re-registering a stage or method",
+                       "under the same name, use a new name or label, or clear the curve cache",
+                       "(outputPath/ws3YieldCurves.rds)"), NA)
   ),
   outputObjects = bindrows(
     createsOutput("ws3YieldCurves", "list",
@@ -213,12 +221,12 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   todo <- names(eligible)[is.na(done) | done != ik]
   old <- sim$yieldCurvesCompare
   if (is.null(old)) old <- compareCurves(list(), list(), mod$volumeMethod, mod$compareMethods,
-                                         mod$compareTables, P(sim)$minMerchAge)
+                                         mod$volumeTables, P(sim)$minMerchAge, mod$compareTables)
   if (length(todo) > 0) {
     keys <- boudewynKeysForSpecies(sub("\\|.*", "", todo), P(sim)$boudewynJurisdiction,
                                    P(sim)$boudewynEcozone)
     new <- compareCurves(eligible[todo], keys, mod$volumeMethod, mod$compareMethods,
-                         mod$compareTables, P(sim)$minMerchAge)
+                         mod$volumeTables, P(sim)$minMerchAge, mod$compareTables)
     old <- data.table::rbindlist(list(old[!old$curveID %in% todo], new))
     mod$compareKeys[todo] <- ik[todo]
   }
