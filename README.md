@@ -49,8 +49,9 @@ their documentation are in that package; the built-in ones are:
   version of each NFI set (`nfi_current`, `nfi_2007`) covers only its Table 3 file; with the
   package's fix it covers every file of the set. `tableMerch`'s version already covers its whole
   file (or the normalised table). The method id covers code only, not values a function captures
-  from its environment nor what a registered name points to: after changing those, use a new name
-  or clear the curve cache (`ws3YieldCurves.rds` in the output path).
+  from its environment nor what a registered name points to: after changing those, clear the
+  curve cache (`ws3YieldCurves.rds` in the output path), or select a registered method under a new
+  method name (an unregistered, custom method can also get a new label).
 - `yieldCurves$conversion` is the method's label, with " (modified)" appended for a method that
   carries a registered name or label without being that registered method.
 - `volumeConversionCompare` (default empty) names further methods: every published curve is also

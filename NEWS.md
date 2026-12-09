@@ -20,8 +20,10 @@
   apart from the comparison methods. The id covers code only: not values a function captures from
   its environment (`mk(1)` and `mk(2)` made by one function factory get the same id), and not what
   a registered name points to (a method or stage re-registered with `overwrite = TRUE` under the
-  same name keeps its id). After such a change, use a new name or label, or clear the curve cache
-  (`outputPath(sim)/ws3YieldCurves.rds`); otherwise the curves cached under the old definition
+  same name keeps its id). After such a change, clear the curve cache
+  (`outputPath(sim)/ws3YieldCurves.rds`) or make the id change: for a registered or re-registered
+  method, select it under a new method name; for an unregistered (custom) method, a new label also
+  works, since its digest includes the label. Otherwise the curves cached under the old definition
   are reused.
 * Parameter `volumeConversionCompare` (default empty) and output `yieldCurvesCompare`
   (`curveID`, `age`, `method`, `volume`, `stem`, `merchStem`): every published curve converted

@@ -64,8 +64,9 @@ defineModule(sim, list(
                        "of values its functions capture from their environment nor of what a",
                        "registered name points to: after changing such a captured value (e.g.",
                        "mk(1) to mk(2) from a function factory) or re-registering a stage or method",
-                       "under the same name, use a new name or label, or clear the curve cache",
-                       "(outputPath/ws3YieldCurves.rds)"), NA)
+                       "under the same name, clear the curve cache (outputPath/ws3YieldCurves.rds)",
+                       "or change the id: a new method name for a registered or re-registered",
+                       "method; a new name or label for an unregistered (custom) method"), NA)
   ),
   outputObjects = bindrows(
     createsOutput("ws3YieldCurves", "list",

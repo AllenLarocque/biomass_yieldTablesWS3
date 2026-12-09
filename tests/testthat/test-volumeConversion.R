@@ -522,3 +522,44 @@ test_that("documented: method identity is code only (captured values and registr
   expect_identical(id1, "ytTmp")
   expect_identical(methodId(biomassVolumeConversion::merchVolumeMethod("ytTmp")), "ytTmp")
 })
+
+# ── fix round 3 ─────────────────────────────────────────────────────────────────────────────────
+
+test_that("a registered comparison method named like the default placeholder is kept, no collision", {
+  on.exit(asNamespace("biomassVolumeConversion")$unregisterMerchVolumeMember("method", ".ytComparePlaceholder"))
+  biomassVolumeConversion::registerMerchVolumeMethod(".ytComparePlaceholder", list(
+    chain = function(x, tables) data.table::data.table(vol = 0.25 * x$AGB, lowConfidence = FALSE,
+                                                       stem = x$AGB, merchStem = x$AGB),
+    label = "named like the placeholder"))
+  expect_identical(.comparePlaceholder(".ytComparePlaceholder")$name, ".ytComparePlaceholder1")
+  trj <- ytMockTrajectories(60L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)
+  r <- resolveVolumeConversion("boudewynSplit", c(".ytComparePlaceholder", "boudewynHybrid"))
+  cmp <- suppressMessages(compareCurves(list("Pice_gla|med|ECO_1" = cv),
+                                        boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+                                        r$method, r$compare, ytFixtureTables(), 15L))
+  expect_identical(unique(cmp$method), c("boudewynSplit", ".ytComparePlaceholder", "boudewynHybrid"))
+  own <- cmp[method == ".ytComparePlaceholder"]
+  expect_equal(own$volume, ifelse(own$age >= 15 & own$age > 0, 0.25 * cv$B_gm2 / 100, 0))
+  expect_false(any(grepl("^\\.ytComparePlaceholder[0-9]", cmp$method)))
+})
+
+test_that("an input warning (NA AGB) is given once per curve, comparison failures still warn", {
+  trj <- ytMockTrajectories(60L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)
+  cv$B_gm2[40] <- NA
+  r <- resolveVolumeConversion("boudewynSplit", c("boudewynInverse", "boudewynHybrid"))
+  w <- testthat::capture_warnings(suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    r$method, r$compare, ytFixtureTables(), 15L)))
+  expect_length(grep("NA value(s) in `AGB`", w, fixed = TRUE), 1L)
+  # a failing comparison method still warns (tableMerch without BC/9/105)
+  tb <- ytLocalTables(dir = ytFixtureDir(c(`merchantabilityParams.csv` = ",BC,9,105,")))
+  r2 <- resolveVolumeConversion("boudewynInverse", "boudewynSplit")
+  cv2 <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L, "boudewynInverse"); cv2$B_gm2[40] <- NA
+  w2 <- testthat::capture_warnings(suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv2), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    r2$method, r2$compare, tb, 15L)))
+  expect_length(grep("NA value(s) in `AGB`", w2, fixed = TRUE), 1L)
+  expect_length(grep("comparison method 'boudewynSplit'", w2, fixed = TRUE), 1L)
+})

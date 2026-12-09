@@ -206,6 +206,7 @@ boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerc
 compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, compareTables = tables) {
   main <- method
   main$name <- methodId(method)   # distinct from a registered method of the same name
+  placeholder <- .comparePlaceholder(vapply(compare, function(m) m$name, character(1)))
   failed <- list()   # method -> list(keys, keyCurves, wholeCurves, error)
   parts <- lapply(names(curves), function(id) {
     cv <- curves[[id]]
@@ -213,14 +214,20 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
     x <- data.table::data.table(AGB = cv$B_gm2 / 100, age = as.integer(cv$age),
                                 canfi_species = as.integer(bk$canfi_species), juris_id = bk$juris_id,
                                 ecozone = as.integer(bk$ecozone))
-    out <- biomassVolumeConversion::merchVolume(x, main, tables = tables,
-                                                minMerchAge = as.integer(minMerchAge),
-                                                intermediates = TRUE)
+    mainOnsetNA <- FALSE
+    out <- withCallingHandlers(
+      biomassVolumeConversion::merchVolume(x, main, tables = tables,
+                                           minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
+      warning = function(w) if (.isOnsetNAWarning(w)) mainOnsetNA <<- TRUE)
     if (length(compare)) {
       cmp <- withCallingHandlers(
-        biomassVolumeConversion::merchVolume(x, c(list(.comparePlaceholder()), compare),
+        biomassVolumeConversion::merchVolume(x, c(list(placeholder), compare),
                                              tables = compareTables,
                                              minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
+        warning = function(w) {
+          # the package's input warnings were already given by the conversion method's call
+          if (.isAGBNAWarning(w) || (mainOnsetNA && .isOnsetNAWarning(w))) invokeRestart("muffleWarning")
+        },
         mvMethodFailure = function(w) {
           f <- failed[[w$method]]
           if (is.null(f)) f <- list(keys = character(), keyCurves = character(),
@@ -233,7 +240,7 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
           failed[[w$method]] <<- f
           invokeRestart("muffleWarning")
         })
-      out <- data.table::rbindlist(list(out, cmp[cmp$method != .placeholderName]), use.names = TRUE)
+      out <- data.table::rbindlist(list(out, cmp[cmp$method != placeholder$name]), use.names = TRUE)
     }
     res <- data.table::data.table(curveID = id, age = out$age, method = out$method,
                                   volume = out$vol, stem = out$stem, merchStem = out$merchStem)
@@ -263,14 +270,26 @@ compareCurves <- function(curves, keys, method, compare, tables, minMerchAge, co
 }
 
 # .comparePlaceholder(): a first method for the comparison call that returns 0 for every row; it
-# lets every comparison method run as an "extra" method of merchVolume(), whose failures warn
-.placeholderName <- ".ytComparePlaceholder"
-.comparePlaceholder <- function() {
+# lets every comparison method run as an "extra" method of merchVolume(), whose failures warn. Its
+# name is ".ytComparePlaceholder", with a numeric suffix added until it is none of `taken` (the
+# comparison methods' names), so it cannot collide with them. Its onset is TRUE for every row, so
+# it never appears in the package's NA-onset warning.
+.comparePlaceholder <- function(taken = character()) {
+  nm <- ".ytComparePlaceholder"
+  i <- 1L
+  while (nm %in% taken) { nm <- paste0(".ytComparePlaceholder", i); i <- i + 1L }
   f <- function(x, tables) data.table::data.table(vol = numeric(nrow(x)), lowConfidence = FALSE,
                                                   stem = numeric(nrow(x)), merchStem = numeric(nrow(x)))
-  attr(f, "label") <- .placeholderName
-  biomassVolumeConversion::merchVolumeMethod(f)
+  attr(f, "label") <- nm
+  m <- biomassVolumeConversion::merchVolumeMethod(f)
+  m$onset <- function(x, tables, minMerchAge) rep(TRUE, nrow(x))
+  m
 }
+
+# The package's input warnings (merchVolume(), biomassVolumeConversion 4b22ff2): NA AGB, and NA
+# from the onset rule
+.isAGBNAWarning <- function(w) grepl("NA value(s) in `AGB`", conditionMessage(w), fixed = TRUE)
+.isOnsetNAWarning <- function(w) startsWith(conditionMessage(w), "The onset rule gave NA")
 
 # .largestRatio(): text of the largest ratio between methods in one curve's comparison rows: at each
 # age with at least two finite, positive volumes and a largest volume of at least 1 m3/ha, their
