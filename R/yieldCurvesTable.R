@@ -7,6 +7,8 @@
 #         inputsKey, because cached curves can have been built under another jurisdiction.
 # Returns a validated yieldCurves data.table, rows in names(curves) order, then age.
 # source: the `source` string of every row, yieldCurvesSource(): the module's name and running version.
+# conversion: the `conversion` string of every row, the conversion method's label (e.g. "Boudewyn2007
+#   split (6_tb, tableMerch, eq. 1)"); the module publishes only curves built with the current method.
 # biomass: B_gm2 / 100 (g/m2 -> Mg/ha). Extra column lowConfidence is kept.
 
 # yieldCurvesSource(): "biomass_yieldTablesWS3 <version>", the version being the module's
@@ -25,8 +27,11 @@ yieldCurvesSource <- function(sim = NULL, version = NULL) {
   if (length(m) == 2L && nzchar(m[2])) m[2] else juris
 }
 
-ws3CurvesToYieldCurves <- function(curves, juris, source) {
+ws3CurvesToYieldCurves <- function(curves, juris, source, conversion) {
   stopifnot(is.character(source), length(source) == 1L, !is.na(source), nzchar(source))
+  if (missing(conversion) || !is.character(conversion) || length(conversion) != 1L ||
+      is.na(conversion) || !nzchar(conversion))
+    stop("ws3CurvesToYieldCurves: conversion must be the conversion method's label")
   if (length(curves) == 0L) return(integrationSchemas::newYieldCurves())
   parts <- lapply(names(curves), function(key) {
     cv <- curves[[key]]
@@ -38,7 +43,7 @@ ws3CurvesToYieldCurves <- function(curves, juris, source) {
       source        = source,
       volumeTotal   = NA_real_,
       native        = "biomass",
-      conversion    = "Boudewyn2007 exact inverse (CBMutils::AGBtoM3)",
+      conversion    = conversion,
       utilisation   = paste0("CanFI/", .curveJuris(cv, juris)),
       volumeBasis   = "unknown",   # Boudewyn's CanFI basis per province is not settled
       lowConfidence = as.logical(cv$lowConfidence)

@@ -1,5 +1,6 @@
-# boudewynBiomassToVol(): convert biomass (g/m2) trajectory to m3/ha yield curve (exact inverse of
-#   the Boudewyn et al. 2007 volume-to-biomass chain, CBMutils::AGBtoM3())
+# boudewynBiomassToVol(): convert biomass (g/m2) trajectory to m3/ha yield curve with a
+#   biomassVolumeConversion method (default boudewynSplit); resolveVolumeConversion(),
+#   conversionKey(), compareCurves(): method choice, cache key part and the comparison output
 # loadSpeciesLookup(), lookupBoudewynKeys(): species -> Boudewyn parameter keys
 
 .pkgEnv <- new.env(parent = emptyenv())
@@ -105,57 +106,149 @@ loadBoudewynTable <- function(table_name, dir = NULL) {
   tbl
 }
 
-# ── Biomass → Volume Conversion ─────────────────────────────────────────────
+# ── Biomass → Volume Conversion (biomassVolumeConversion) ──────────────────
 
-# boudewynCoefficients(): the Table 3 to 7 rows boudewynBiomassToVol() uses for one CanFI species,
-# jurisdiction and ecozone (CBMutils::boudewynParamsM3()). Also part of each cached curve's
-# inputsKey, so corrected coefficients rebuild the curves that used them.
+# boudewynCoefficients(): the Table 3 to 7 rows of one CanFI species, jurisdiction and ecozone
+# (CBMutils::boudewynParamsM3()). Part of each cached curve's inputsKey, so corrected coefficients
+# rebuild the curves that used them; the conversion itself reads its tables from
+# biomassVolumeConversion::merchVolumeTables() (whose paramVersion is also in the key).
 boudewynCoefficients <- function(canfi_species, juris_id, ecozone) {
   tables <- setNames(lapply(paste0("table", 3:7), loadBoudewynTable), paste0("table", 3:7))
   CBMutils::boudewynParamsM3(canfi_species, juris_id, ecozone, bTables = tables)
 }
 
-# boudewynBiomassToVol(): merchantable volume curve from a single-species biomass trajectory.
-# Input:  ageB, data.frame(age, B_gm2), B_gm2 total above ground biomass (g/m2)
+# resolveVolumeConversion(): the conversion method and the comparison methods, as
+# biomassVolumeConversion::merchVolumeMethod() objects.
+#   volumeConversion: the parameter, one registered method name (default "boudewynSplit")
+#   compare:          the volumeConversionCompare parameter, registered method names; the
+#                     conversion method itself is left out, with a message
+#   override:         the input object volumeConversionMethod (method object, method list, function
+#                     or registered name) or NULL; when given it replaces the parameter, with a message
+# Returns list(method, compare), `compare` a (possibly empty) list.
+resolveVolumeConversion <- function(volumeConversion, compare = character(0), override = NULL) {
+  if (!is.character(volumeConversion) || length(volumeConversion) != 1L || is.na(volumeConversion))
+    stop("volumeConversion must be one registered method name (see biomassVolumeConversion::merchVolumeMethods())")
+  if (!is.null(override)) {
+    m <- biomassVolumeConversion::merchVolumeMethod(override)
+    message("biomass_yieldTablesWS3: the input object volumeConversionMethod ('", m$name,
+            "') overrides the parameter volumeConversion ('", volumeConversion, "')")
+  } else {
+    m <- biomassVolumeConversion::merchVolumeMethod(volumeConversion)
+  }
+  compare <- unique(as.character(compare))
+  compare <- compare[!is.na(compare) & nzchar(compare)]
+  if (m$name %in% compare)
+    message("biomass_yieldTablesWS3: volumeConversionCompare names the conversion method '", m$name,
+            "' itself; it is compared once")
+  cmp <- lapply(compare[compare != m$name], biomassVolumeConversion::merchVolumeMethod)
+  for (mm in c(list(m), cmp))
+    if (!identical(mm$direction, "toVolume"))
+      stop("biomass_yieldTablesWS3: method '", mm$name, "' converts ", mm$direction,
+           "; the module needs a biomass to volume method (direction 'toVolume')")
+  list(method = m, compare = cmp)
+}
+
+# methodParamVersion(): the paramVersion merchVolume() records for `method` with `tables`. Read from
+# a one-row call whose row is below the onset (age 0), so no method code runs.
+methodParamVersion <- function(method, tables) {
+  x <- data.table::data.table(AGB = 0, age = 0L, canfi_species = 0L, juris_id = "", ecozone = 0L)
+  biomassVolumeConversion::merchVolume(x, method, tables = tables)$paramVersion[1]
+}
+
+# conversionKey(): "<method name>|<paramVersion>", the conversion part of each cached curve's
+# inputsKey (curveInputsKey(conversion =)): a curve built with another method or other tables is
+# rebuilt. The name is the registered name, or the label of an unregistered method.
+conversionKey <- function(method, tables) {
+  paste0(method$name, "|", methodParamVersion(method, tables))
+}
+
+# boudewynBiomassToVol(): merchantable volume curve from a single-species biomass trajectory, with
+# biomassVolumeConversion::merchVolume().
+# Input:  ageB, data.frame(age, B_gm2), B_gm2 total aboveground biomass (g/m2; AGB t/ha = g/m2 / 100)
+#         method: one method (registered name, method object or function; default "boudewynSplit")
+#         tables: the tables object of biomassVolumeConversion::merchVolumeTables()
+#         minMerchAge: passed to the method's onset rule (rows below it get volume 0)
 # Output: data.frame(age, vol_m3ha, lowConfidence)
-# The volume is the exact numerical inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7;
-# CBMutils::AGBtoM3()). Where the forward curve dips, one biomass matches several volumes (an
-# ambiguous range, between the dip's trough biomass Bl and peak biomass Bu). Biomass cannot pick
-# one, so the volume blends from the smallest match (at Bl) to the largest (at Bu) with the
-# position of the biomass in the range: vol + (volMax - vol) * (B - Bl) / (Bu - Bl). This is
-# continuous and rising in biomass and does not depend on the trajectory. Below minMerchAge the
-# volume is 0: biomass says nothing about merchantable volume before trees reach merchantable size.
-# Missing or unreachable biomass gives volume 0, with a warning.
-# lowConfidence: ambiguous, outside the Boudewyn models' data range (Table 7 vol_min, Table 3
-# volm), or missing biomass.
-boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L) {
+# The package applies the onset, the method and its checks. Missing biomass gives volume 0 with the
+# package's warning and is flagged low confidence here (as in 0.3.x). One row per age of one
+# species: a mixed stand would be one call per species, volumes summed.
+boudewynBiomassToVol <- function(ageB, canfi_species, juris_id, ecozone, minMerchAge = 15L,
+                                 method = "boudewynSplit", tables) {
   if (length(minMerchAge) != 1 || is.na(minMerchAge)) stop("minMerchAge must be a single non-missing number")
-  minMerchAge <- as.integer(minMerchAge)
-  params <- boudewynCoefficients(canfi_species, juris_id, ecozone)
-  B <- ageB$B_gm2 / 100                                 # g/m2 -> t/ha
-  inv <- CBMutils::AGBtoM3(B, params)
-  vol <- inv$vol
-  amb <- which(inv$ambiguous %in% TRUE)
-  if (length(amb) > 0) {
-    # trough and peak biomass of the dip between each point's smallest and largest match
-    edges <- vapply(amb, function(i) {
-      v <- seq(inv$vol[i], inv$volMax[i], length.out = 401)
-      f <- CBMutils::m3ToAGB(v, params)
-      lo <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.min(f) - 1):min(401, which.min(f) + 1)]))$objective
-      hi <- optimize(function(x) CBMutils::m3ToAGB(x, params), range(v[max(1, which.max(f) - 1):min(401, which.max(f) + 1)]), maximum = TRUE)$objective
-      c(min(lo, f), max(hi, f))
-    }, numeric(2))
-    w <- (B[amb] - edges[1, ]) / (edges[2, ] - edges[1, ])
-    vol[amb] <- inv$vol[amb] + pmin(pmax(w, 0), 1) * (inv$volMax[amb] - inv$vol[amb])
+  if (is.character(method) && length(method) != 1L)
+    stop("boudewynBiomassToVol: method must be a single method")
+  method <- biomassVolumeConversion::merchVolumeMethod(method)
+  x <- data.table::data.table(AGB = ageB$B_gm2 / 100, age = as.integer(ageB$age),
+                              canfi_species = as.integer(canfi_species), juris_id = juris_id,
+                              ecozone = as.integer(ecozone))
+  out <- biomassVolumeConversion::merchVolume(x, method, tables = tables,
+                                              minMerchAge = as.integer(minMerchAge))
+  data.frame(age = ageB$age, vol_m3ha = out$vol, lowConfidence = out$lowConfidence | is.na(x$AGB))
+}
+
+# compareCurves(): every method's volume along each curve, for the yieldCurvesCompare output.
+#   curves: named list of cached curves, data.frame(age, vol_m3ha, lowConfidence, B_gm2), names
+#           species|site_quality|ecoregion
+#   keys:   boudewynKeysForSpecies() of the curves' species (named by species)
+#   method, compare: resolveVolumeConversion()'s method and comparison methods
+# Returns data.table(curveID, age, method, volume, stem, merchStem): per curve, one block per method
+# (the conversion method first, then `compare` in order). The conversion method's block is the
+# curve itself (the same merchVolume() call on the same rows). One merchVolume() call per curve, in
+# comparison mode: a comparison method that fails gives NA rows for that curve; such failures are
+# gathered into one warning naming the method and its keys, and the run continues. One message per
+# curve gives the largest ratio between the methods' volumes (over the ages where every method has
+# a positive volume).
+compareCurves <- function(curves, keys, method, compare, tables, minMerchAge) {
+  methods <- c(list(method), compare)
+  failed <- list()   # method -> list(keys, first error)
+  parts <- lapply(names(curves), function(id) {
+    cv <- curves[[id]]
+    bk <- keys[[strsplit(id, "|", fixed = TRUE)[[1]][1]]]
+    x <- data.table::data.table(AGB = cv$B_gm2 / 100, age = as.integer(cv$age),
+                                canfi_species = as.integer(bk$canfi_species), juris_id = bk$juris_id,
+                                ecozone = as.integer(bk$ecozone))
+    out <- withCallingHandlers(
+      biomassVolumeConversion::merchVolume(x, methods, tables = tables,
+                                           minMerchAge = as.integer(minMerchAge), intermediates = TRUE),
+      mvMethodFailure = function(w) {
+        f <- failed[[w$method]]
+        failed[[w$method]] <<- list(keys = unique(c(f$keys, w$keys)),
+                                    curves = c(f$curves, id),
+                                    error = if (is.null(f$error)) w$error[1] else f$error)
+        invokeRestart("muffleWarning")
+      })
+    res <- data.table::data.table(curveID = id, age = out$age, method = out$method,
+                                  volume = out$vol, stem = out$stem, merchStem = out$merchStem)
+    message("biomass_yieldTablesWS3: ", id, ": ", .largestRatio(res))
+    res
+  })
+  for (nm in names(failed)) {
+    f <- failed[[nm]]
+    warning(warningCondition(
+      paste0("biomass_yieldTablesWS3: comparison method '", nm, "' failed for ", length(f$curves),
+             " curve(s) (key(s) canfi_species/juris_id/ecozone: ", paste(f$keys, collapse = ", "),
+             "); their rows in yieldCurvesCompare have NA volume. First error: ", f$error),
+      method = nm, keys = f$keys, curves = f$curves, class = "ytCompareFailure"))
   }
-  young <- ageB$age < minMerchAge
-  vol[young] <- 0
-  unresolved <- is.na(vol)
-  if (any(unresolved)) {
-    warning("boudewynBiomassToVol: ", sum(unresolved), " age(s) with missing or unreachable biomass; ",
-            "volume set to 0 and flagged low confidence")
-    vol[unresolved] <- 0
-  }
-  data.frame(age = ageB$age, vol_m3ha = pmax(0, vol),
-             lowConfidence = (inv$lowConfidence & !young & vol > 0) %in% TRUE | unresolved)
+  out <- data.table::rbindlist(parts)
+  if (nrow(out) == 0L)
+    out <- data.table::data.table(curveID = character(), age = integer(), method = character(),
+                                  volume = numeric(), stem = numeric(), merchStem = numeric())
+  out
+}
+
+# .largestRatio(): text of the largest ratio between methods in one curve's comparison rows
+.largestRatio <- function(res) {
+  w <- data.table::dcast(res, age ~ method, value.var = "volume")
+  vols <- as.matrix(w[, unique(res$method), with = FALSE])
+  vols <- vols[, colSums(!is.na(vols)) > 0, drop = FALSE]   # a method that failed for this curve
+  if (ncol(vols) < 2L) return("fewer than two methods converted this curve")
+  ok <- rowSums(!is.finite(vols) | vols <= 0) == 0
+  if (!any(ok)) return("no age where every method has a positive volume")
+  hi <- apply(vols[ok, , drop = FALSE], 1, max)
+  lo <- apply(vols[ok, , drop = FALSE], 1, min)
+  i <- which.max(hi / lo)
+  r <- vols[ok, , drop = FALSE][i, ]
+  sprintf("largest volume ratio between methods %.3f at age %d (%s %.1f / %s %.1f m3/ha)",
+          hi[i] / lo[i], w$age[ok][i], names(r)[which.max(r)], max(r), names(r)[which.min(r)], min(r))
 }

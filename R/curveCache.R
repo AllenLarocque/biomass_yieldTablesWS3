@@ -16,16 +16,24 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 
 # Version of the curve-building algorithm (simulateStand + boudewynBiomassToVol). Bump it when
 # either changes, so curves cached by the old code are rebuilt.
-.curveAlgorithmVersion <- 2L   # 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
-# The CBMutils version is not part of the key: bump this version when re-pinning CBMutils changes curves.
+# 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
+# 3: conversion through biomassVolumeConversion (volumeConversion; the key names the method)
+.curveAlgorithmVersion <- 3L
+# The CBMutils and biomassVolumeConversion versions are not part of the key: bump this version when
+# re-pinning either changes curves.
 
 # curveInputsKey(): a string of every input that shapes one development type's yield curve, stored
 # on each cached curve as attr(curve, "inputsKey"). A dev type key (species|site quality|ecoregion)
 # names a curve but does not fix it: the curve also depends on the species traits and the
 # species x ecoregion growth parameters, which change when e.g. Biomass_speciesParameters fits them,
-# and on the Boudewyn coefficients that convert biomass to volume.
+# on the Boudewyn coefficients, and on the conversion method and its tables.
+# conversion: conversionKey() of the conversion method, "<method name>|<paramVersion>"; the key ends
+#   with "|conv=<conversion>".
 curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys,
-                           minMerchAge = 15L) {
+                           minMerchAge = 15L, conversion) {
+  if (missing(conversion) || !is.character(conversion) || length(conversion) != 1L ||
+      is.na(conversion) || !nzchar(conversion))
+    stop("curveInputsKey: conversion must be the conversion method's key (conversionKey())")
   speciesCode <- as.character(speciesCode)
   ecoregion   <- as.character(ecoregion)
   # Masks outside data.table `[`: inside dt[i], bare names such as `speciesCode` resolve to columns
@@ -52,7 +60,8 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
            row <- coefs[[tn]]
            paste0(.boudewynKeyFields[[tn]], ":", vapply(.boudewynKeyFields[[tn]], function(f)
              if (f %in% names(row)) hex(row[[f]]) else "absent", ""), collapse = ",")
-         }, ""), collapse = ""))
+         }, ""), collapse = ""),
+         "|conv=", conversion)
 }
 
 # The Boudewyn fields the conversion reads, by table, in a fixed order: the cache key encodes them by
@@ -102,15 +111,20 @@ saveCurveCache <- function(ws3YieldCurves, cachePath) {
 # whose attr(curve, "inputsKey") equals the key curveInputsKey() gives now for the curve's dev type
 # (species|site_quality|ecoregion, parsed from its name) under the current species, speciesEcoregion
 # and parameters. A curve cached under another configuration (jurisdiction, ecozone, maxSimAge,
-# minMerchAge, species traits, growth parameters) for a dev type absent from today's cohorts is left
-# out, so a planner cannot take it as an exact match. Curves that cannot be keyed now (a name not in
-# three parts, no species / speciesEcoregion / Boudewyn lookup row, or species or speciesEcoregion
-# not supplied yet) are left out too. The eligible curves keep their order in `cache`; when the
+# minMerchAge, conversion method or its tables, species traits, growth parameters) for a dev type
+# absent from today's cohorts is left out, so a planner cannot take it as an exact match. Curves that
+# cannot be keyed now (a name not in three parts, no species / speciesEcoregion / Boudewyn lookup
+# row, or species or speciesEcoregion not supplied yet) are left out too. conversion: as in
+# curveInputsKey(). The eligible curves keep their order in `cache`; when the
 # configuration has not changed, every curve built by the current algorithm is eligible.
 # The cache itself (sim$ws3YieldCurves) is not changed.
 eligibleCurves <- function(cache, species, speciesEcoregion, maxSimAge, jurisdiction, ecozone,
-                           minMerchAge = 15L) {
+                           minMerchAge = 15L, conversion) {
   if (length(cache) == 0L) return(cache)
+  # checked here: inside keyNow() below, a key error only makes a curve ineligible
+  if (missing(conversion) || !is.character(conversion) || length(conversion) != 1L ||
+      is.na(conversion) || !nzchar(conversion))
+    stop("eligibleCurves: conversion must be the conversion method's key (conversionKey())")
   boudewynKeysForSpecies(character(0), jurisdiction, ecozone)   # checks the ecozone parameter
   if (is.null(species) || is.null(speciesEcoregion)) return(cache[0])
   boudKeys <- list()   # by species; NULL entry: no Boudewyn lookup row in this jurisdiction
@@ -123,7 +137,7 @@ eligibleCurves <- function(cache, species, speciesEcoregion, maxSimAge, jurisdic
                                        error = function(e) NULL))
       inputsNow[id] <<- list(if (is.null(boudKeys[[sp]])) NA_character_ else
         tryCatch(curveInputsKey(sp, eco, species, speciesEcoregion, maxSimAge, boudKeys[[sp]],
-                                minMerchAge = minMerchAge),
+                                minMerchAge = minMerchAge, conversion = conversion),
                  error = function(e) NA_character_))
     }
     inputsNow[[id]]

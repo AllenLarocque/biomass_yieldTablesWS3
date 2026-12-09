@@ -1,20 +1,23 @@
 Package: biomass_yieldTablesWS3
 Title: LandR Yield Tables for WS3 Integration
-Version: 0.3.2
+Version: 0.4.0
 Authors@R: person("Allen", "Larocque", role = c("aut", "cre"))
 Description: Generate and cache WS3-compatible m3/ha yield curves per LandR
-    development type, using inline LANDIS-II biomass growth equations and
-    Boudewyn biomass-to-volume conversion.
+    development type, using inline LANDIS-II biomass growth equations and a
+    biomass-to-volume conversion method of 'biomassVolumeConversion' (default:
+    the Boudewyn split method).
 License: GPL-3
 Encoding: UTF-8
 Imports:
+    biomassVolumeConversion,
     CBMutils,
     data.table,
     integrationSchemas (>= 0.4.2),
     reproducible,
     terra
 Remotes:
-    AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906,
+    AllenLarocque/biomassVolumeConversion@4b22ff211a1f6d8506e5d6ac9fa97c4267915193,
+    AllenLarocque/CBMutils@99809d2932da8738143749a65c7ac57a5df74346,
     AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a
 Suggests:
     testthat (>= 3.0.0)

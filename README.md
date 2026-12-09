@@ -9,7 +9,7 @@ Before each WS3 planning cycle, this module:
 1. Scans the current `cohortData` for unique **development types** — `(speciesCode, site_quality, ecoregion)` tuples
 2. Checks a persistent curve cache and identifies only **new** development types
 3. Simulates each new development type using a minimal `Biomass_core`-only SpaDES run (no dispersal, no fire, no seed rain) from age 0 to `maxSimAge`
-4. Converts simulated biomass (g/m²) to merchantable stem volume (m³/ha) using the [Boudewyn et al. (2007)](https://cfs.nrcan.gc.ca/publications?id=27392) allometric pipeline
+4. Converts simulated biomass (g/m²) to merchantable stem volume (m³/ha) with a method of the [`biomassVolumeConversion`](https://github.com/AllenLarocque/biomassVolumeConversion) package (default `boudewynSplit`, built on [Boudewyn et al. (2007)](https://cfs.nrcan.gc.ca/publications?id=27392))
 5. Merges new curves into the cache and saves to disk
 
 Yield curves are keyed by pipe-delimited tuple string (e.g. `"Pice_mar|med|eco1"`) and passed to `biomass_ws3Harvest` via the shared `ws3YieldCurves` sim object.
@@ -28,31 +28,28 @@ Development types are defined as tuples:
 
 ## Biomass → Volume Conversion
 
-Boudewyn et al. (2007) give models from gross merchantable volume (net in BC) to biomass only. The
-module inverts that same chain exactly, with `CBMutils::AGBtoM3()`:
+The conversion is done by `biomassVolumeConversion::merchVolume()`, with the method named by the
+parameter `volumeConversion` (or the input object `volumeConversionMethod`, which overrides it).
+LandR biomass in g/m² is passed as AGB in t/ha (÷ 100), one species per curve. The methods and
+their documentation are in that package; the built-in ones are:
 
-```
-forward (Boudewyn eq. 1-7, Tables 3-7; CBMutils::m3ToAGB()):
-  merch. volume → eq. 1 (Table 3): stemwood of merchantable-sized trees
-                → eq. 2 (Table 4, capped): + non-merchantable trees
-                → eq. 3 (Table 5, capped): + saplings
-                → ÷ stemwood proportion (Table 6, Table 7 caps) = total above ground biomass
-inverse (this module):
-  LandR B (g/m²) ÷ 100 → t/ha → CBMutils::AGBtoM3() → merch. volume (m³/ha)
-```
+| `volumeConversion` | Chain | Notes |
+|---|---|---|
+| `"boudewynSplit"` (default) | AGB × stemwood share of the biomass-keyed NFI Tables 6_tb/7_tb → merchantable share (`tableMerch`, LandRCBM's `merchantabilityParams.csv`) → inverse of Boudewyn eq. 1 (Table 3) | Needs `merchantabilityParams.csv` from Google Drive on first run |
+| `"boudewynInverse"` | Exact inverse of the forward Boudewyn chain (eq. 1-7, Tables 3-7; `CBMutils::AGBtoM3()`), blending across ambiguous ranges | The conversion of module versions 0.2-0.3 |
+| `"boudewynHybrid"` | 6_tb stemwood → inverse of eq. 2-3 → inverse of eq. 1 | For comparison |
 
-- Where the forward curve dips, one biomass matches several volumes (an ambiguous range between
-  the dip's trough and peak biomass). Biomass cannot pick one, so volume blends from the smallest
-  match at the bottom of the range to the largest at the top, with the position of the biomass in
-  the range: continuous and rising in biomass, independent of the stand's trajectory.
-  `lowConfidence` is `TRUE` there.
-- The expansion factors of equations 2 and 3 are held at 1 or more (else non-merchantable
-  stemwood can turn negative at high volume and biomass fall as volume rises).
-- Below `minMerchAge` (default 15 years) volume is 0.
+- Below `minMerchAge` (default 15 years) volume is 0: the method's onset rule.
+- The tables are fetched once at init by `biomassVolumeConversion::merchVolumeTables()` into
+  `inputPath(sim)` (prepInputs), only for the methods in use. Their version (`paramVersion`) and
+  the method's name are part of each cached curve's `inputsKey`, so changing either rebuilds the
+  curves.
+- `volumeConversionCompare` (default empty) names further methods: every published curve is also
+  converted with them, into `yieldCurvesCompare`, with one log line per curve giving the largest
+  volume ratio between the methods. A comparison method that fails for some species keys warns
+  and gets `NA` volumes; the run continues.
 - Version 0.1.0 used the Table 6_tb stemwood share of biomass as merchantable-tree stemwood and
-  inverted Table 3. That share includes non-merchantable trees and saplings, so it overstated
-  merchantable volume (about +50 % at 100 m³/ha, +20 % at 200 m³/ha, several-fold in young
-  stands). See `NEWS.md`.
+  inverted Table 3, which overstated merchantable volume. See `NEWS.md`.
 
 Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled lookup table (`data/species_boudewyn_lookup.csv`) maps LandR `speciesCode` → Boudewyn keys for 11 common boreal BC species.
 
@@ -66,13 +63,15 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | `species` | `data.table` | `Biomass_borealDataPrep` |
 | `speciesEcoregion` | `data.table` | `Biomass_borealDataPrep` |
 | `pixelGroupMap` | `SpatRaster` | `Biomass_borealDataPrep` |
+| `volumeConversionMethod` | method object or function (optional) | user; overrides `volumeConversion` |
 
 ### Output Objects
 
 | Object | Class | Description |
 |---|---|---|
 | `ws3YieldCurves` | named list | Keyed by dev type tuple string; each element is `data.frame(age, vol_m3ha, lowConfidence, B_gm2)`; `lowConfidence`: ambiguous biomass, outside the Boudewyn models' data range (below Table 7 `vol_min`, above Table 3 `volm`), or missing biomass |
-| `yieldCurves` | `data.table` | The curves of `ws3YieldCurves` built from the current inputs and parameters (each curve's `inputsKey` equals the one computed now for its dev type; curves cached under another configuration, such as another jurisdiction, ecozone, `maxSimAge`, `minMerchAge` or species traits, are left out, in `ws3YieldCurves` order) in the shared `yieldCurves` schema (`integrationSchemas`): `curveID` = the dev type tuple string, `volume` = `vol_m3ha`, `biomass` = `B_gm2 / 100` (Mg/ha), `native = "biomass"`, `utilisation = "CanFI/<boudewynJurisdiction>"`, `volumeBasis = "unknown"`, plus `lowConfidence`. Set wherever `ws3YieldCurves` is; `ws3YieldCurves` is unchanged and still holds every cached curve |
+| `yieldCurves` | `data.table` | The curves of `ws3YieldCurves` built from the current inputs and parameters (each curve's `inputsKey` equals the one computed now for its dev type; curves cached under another configuration, such as another jurisdiction, ecozone, `maxSimAge`, `minMerchAge`, conversion method or species traits, are left out, in `ws3YieldCurves` order) in the shared `yieldCurves` schema (`integrationSchemas`): `curveID` = the dev type tuple string, `volume` = `vol_m3ha`, `biomass` = `B_gm2 / 100` (Mg/ha), `native = "biomass"`, `conversion` = the method's label, `utilisation = "CanFI/<boudewynJurisdiction>"`, `volumeBasis = "unknown"`, plus `lowConfidence`. Set wherever `ws3YieldCurves` is; `ws3YieldCurves` is unchanged and still holds every cached curve |
+| `yieldCurvesCompare` | `data.table` | Only when `volumeConversionCompare` is not empty: `curveID`, `age`, `method`, `volume` (m³/ha), `stem`, `merchStem` (t/ha) for the conversion method and each comparison method |
 
 ### Parameters
 
@@ -81,7 +80,9 @@ Parameters are stratified by `canfi_species × juris_id × ecozone`. A bundled l
 | `ws3PeriodLength` | from `.globals` | Years between WS3 planning solves |
 | `maxSimAge` | `300` | Maximum stand age simulated for yield curves |
 | `siteQualityBins` | `c(0.33, 0.67)` | Thresholds for low/med/high site quality bins |
-| `minMerchAge` | `15` | Stand age below which merchantable volume is 0 |
+| `minMerchAge` | `15` | Stand age below which merchantable volume is 0 (the method's onset rule) |
+| `volumeConversion` | `"boudewynSplit"` | `biomassVolumeConversion` method converting biomass to volume |
+| `volumeConversionCompare` | `character(0)` | Further methods for `yieldCurvesCompare` |
 | `boudewynJurisdiction` | `"BC"` | Province/territory of the Boudewyn parameters |
 | `boudewynEcozone` | `NA` | Ecozone of the Boudewyn parameters; `NA` = the species lookup's default |
 
@@ -101,7 +102,7 @@ biomass_yieldTablesWS3/
 │   ├── yieldCurvesTable.R     # ws3CurvesToYieldCurves(): ws3YieldCurves as the shared yieldCurves table
 │   ├── curveCache.R           # loadCurveCache(), saveCurveCache(), diffDevTypes()
 │   ├── simStand.R             # simulateStand(): minimal Biomass_core sim per dev type
-│   └── boudewynConvert.R      # boudewynBiomassToVol(): B → m³/ha via NFIS tables
+│   └── boudewynConvert.R      # boudewynBiomassToVol(): B → m³/ha with biomassVolumeConversion; compareCurves()
 └── data/
     └── species_boudewyn_lookup.csv   # speciesCode → canfi_species / juris_id / ecozone
 ```
@@ -123,7 +124,8 @@ modules = c(
 
 - R: `SpaDES.core`, `data.table`, `terra`, `qs2`
 - Biomass_core (downloaded automatically if not present in `modulePath`)
-- NFIS Boudewyn tables: downloaded automatically on first run to `inputs/`
+- `biomassVolumeConversion`, `CBMutils`
+- NFIS Boudewyn tables (and, for `boudewynSplit`, `merchantabilityParams.csv`): downloaded automatically on first run to `inputPath(sim)`
 
 ## Related Modules
 

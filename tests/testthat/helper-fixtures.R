@@ -35,6 +35,10 @@ local({
   Sys.setenv(TESTTHAT_WD = normalizePath(root))
 })
 
+# The conversion parts of the curve cache key and of yieldCurves, for tests that do not convert
+mockConv  <- "boudewynInverse|NFI-current@00000000"            # conversionKey()
+mockLabel <- "Boudewyn2007 exact inverse (CBMutils::AGBtoM3)"   # the method's label
+
 # ── Mock data factories ──────────────────────────────────────────────────────
 
 #' Minimal species data.table (2 species, realistic boreal parameters)

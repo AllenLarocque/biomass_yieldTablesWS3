@@ -2,16 +2,17 @@
 defineModule(sim, list(
   name        = "biomass_yieldTablesWS3",
   description = "Generate and cache WS3-compatible m3/ha yield curves per LandR development type",
-  keywords    = c("LandR", "WS3", "yield curves", "Boudewyn"),
+  keywords    = c("LandR", "WS3", "yield curves", "Boudewyn", "biomass to volume"),
   authors     = person("Allen", "Larocque"),
   childModules = character(0),
-  version     = list(biomass_yieldTablesWS3 = "0.3.2"),
+  version     = list(biomass_yieldTablesWS3 = "0.4.0"),
   timeframe   = as.POSIXlt(c(NA, NA)),
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
   reqdPkgs    = list("data.table", "terra", "reproducible",
-                     "AllenLarocque/CBMutils@4dd967ff030291720ef5ddac96a7b0b6a9d9d906",
+                     "AllenLarocque/CBMutils@99809d2932da8738143749a65c7ac57a5df74346",
+                     "AllenLarocque/biomassVolumeConversion@4b22ff211a1f6d8506e5d6ac9fa97c4267915193",
                      "AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a (>= 0.5.0)"),
   parameters  = bindrows(
     defineParameter("maxSimAge", "integer", 300L, 50L, 500L,
@@ -25,15 +26,36 @@ defineModule(sim, list(
                     paste("Ecozone whose Boudewyn parameters are used for every species and the whole",
                           "study area; NA: each species' ecozone_default in the species lookup")),
     defineParameter("minMerchAge", "integer", 15L, 0L, 100L,
-                    paste("Stand age below which merchantable volume is set to 0: biomass carries no",
+                    paste("Stand age below which merchantable volume is 0: biomass carries no",
                           "information about merchantable volume before trees reach merchantable size",
-                          "(default 15, as CBMutils' merchantability minAge)"))
+                          "(default 15, as CBMutils' merchantability minAge). Passed to the onset",
+                          "rule of the conversion method (biomassVolumeConversion::merchVolume())")),
+    defineParameter("volumeConversion", "character", "boudewynSplit", NA, NA,
+                    paste("Biomass to merchantable volume conversion: a method registered in",
+                          "biomassVolumeConversion (biomassVolumeConversion::merchVolumeMethods()).",
+                          "'boudewynSplit' (default): AGB-keyed stemwood share (NFI Tables 6_tb, 7_tb),",
+                          "merchantable share (tableMerch), inverse of Boudewyn eq. 1.",
+                          "'boudewynInverse': exact inverse of the Boudewyn et al. (2007) chain, the",
+                          "conversion of module versions 0.2 to 0.3. 'boudewynHybrid': 6_tb stemwood,",
+                          "inverse of eq. 2-3 and 1. The input object volumeConversionMethod overrides",
+                          "it")),
+    defineParameter("volumeConversionCompare", "character", character(0), NA, NA,
+                    paste("Further biomassVolumeConversion methods to convert every published curve",
+                          "with, for comparison: they fill the output yieldCurvesCompare and do not",
+                          "change yieldCurves. A method that fails for some species keys warns and",
+                          "gets NA volumes there; the run continues. Empty (default): no comparison"))
   ),
   inputObjects = bindrows(
     expectsInput("cohortData",       "data.table", "LandR cohort data",         "Biomass_core"),
     expectsInput("species",          "data.table", "LandR species parameters",  "Biomass_borealDataPrep"),
     expectsInput("speciesEcoregion", "data.table", "Species x ecoregion params","Biomass_borealDataPrep"),
-    expectsInput("pixelGroupMap",    "SpatRaster", "Pixel group raster",        "Biomass_borealDataPrep")
+    expectsInput("pixelGroupMap",    "SpatRaster", "Pixel group raster",        "Biomass_borealDataPrep"),
+    expectsInput("volumeConversionMethod", "ANY",
+                 paste("Optional biomass to volume conversion method: a biomassVolumeConversion",
+                       "method object (merchVolumeMethod()), method list or whole-chain function",
+                       "function(x, tables), resolved with biomassVolumeConversion::merchVolumeMethod().",
+                       "When supplied it overrides the parameter volumeConversion (with a message).",
+                       "Its tables must be ones merchVolumeTables() loads, or none"), NA)
   ),
   outputObjects = bindrows(
     createsOutput("ws3YieldCurves", "list",
@@ -42,7 +64,15 @@ defineModule(sim, list(
                   paste("The curves of ws3YieldCurves that match the current inputs and parameters",
                         "(each curve's inputsKey equals the one computed now for its dev type), as",
                         "the shared yieldCurves table (integrationSchemas): curveID = dev type tuple",
-                        "string, volume m3/ha, biomass Mg/ha, plus lowConfidence"))
+                        "string, volume m3/ha, biomass Mg/ha, conversion = the conversion method's",
+                        "label, plus lowConfidence")),
+    createsOutput("yieldCurvesCompare", "data.table",
+                  paste("Only when volumeConversionCompare is not empty: the curves of yieldCurves",
+                        "converted with the conversion method and each comparison method, columns",
+                        "curveID, age, method (biomassVolumeConversion method name), volume (m3/ha),",
+                        "stem and merchStem (stemwood and merchantable stemwood, t/ha). The conversion",
+                        "method's rows equal yieldCurves; a comparison method that failed for a curve",
+                        "has NA there"))
   )
 ))
 
@@ -60,6 +90,19 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       # Read the species -> Boudewyn lookup from this module's data/, and the Boudewyn Tables 3 to 7
       # from inputPath(sim), wherever R was started: cached curves' inputsKey needs both every period
       loadSpeciesLookup(file.path(dir, "data", "species_boudewyn_lookup.csv"))
+      # The conversion method (parameter volumeConversion, or the input object
+      # volumeConversionMethod) and the comparison methods; their parameter tables, fetched once with
+      # prepInputs() into inputPath(sim) (biomassVolumeConversion::merchVolumeTables())
+      conv <- resolveVolumeConversion(P(sim)$volumeConversion, P(sim)$volumeConversionCompare,
+                                      sim$volumeConversionMethod)
+      mod$volumeMethod   <- conv$method
+      mod$compareMethods <- conv$compare
+      mod$volumeTables   <- biomassVolumeConversion::merchVolumeTables(
+        methods = c(list(conv$method), conv$compare), dir = inputPath(sim))
+      mod$conversionKey  <- conversionKey(conv$method, mod$volumeTables)
+      mod$compareKeys    <- character(0)   # curveID -> inputsKey of the curves in yieldCurvesCompare
+      # Boudewyn Tables 3 to 7 for the coefficients in each cached curve's inputsKey: the files
+      # merchVolumeTables() just placed in inputPath(sim) (appendix2_table<N>.csv)
       for (tbl in paste0("table", 3:7)) loadBoudewynTable(tbl, dir = inputPath(sim))
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
@@ -99,7 +142,8 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   currentInputs <- vapply(seq_len(nrow(devTypes)), function(i) {
     sp <- as.character(devTypes$speciesCode[i])
     curveInputsKey(sp, devTypes$ecoregionGroup[i], sim$species, sim$speciesEcoregion,
-                   P(sim)$maxSimAge, boudKeysBySpecies[[sp]], minMerchAge = P(sim)$minMerchAge)
+                   P(sim)$maxSimAge, boudKeysBySpecies[[sp]], minMerchAge = P(sim)$minMerchAge,
+                   conversion = mod$conversionKey)
   }, character(1))
   newKeys <- staleDevTypes(currentKeys, currentInputs, sim$ws3YieldCurves)
   newDevTypes <- devTypes[currentKeys %in% newKeys]
@@ -129,7 +173,9 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
         canfi_species = boudKeys$canfi_species,
         juris_id      = boudKeys$juris_id,
         ecozone       = boudKeys$ecozone,
-        minMerchAge   = P(sim)$minMerchAge
+        minMerchAge   = P(sim)$minMerchAge,
+        method        = mod$volumeMethod,
+        tables        = mod$volumeTables
       )
       curve$B_gm2 <- ageB$B_gm2[match(curve$age, ageB$age)]
       attr(curve, "inputsKey") <- currentInputs[match(key, currentKeys)]
@@ -142,6 +188,32 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
     message("biomass_yieldTablesWS3: all dev type curves already cached")
   }
   sim$yieldCurves <- publishYieldCurves(sim)
+  if (length(mod$compareMethods) > 0) sim <- .updateCompare(sim)
+  sim
+}
+
+# .updateCompare(): yieldCurvesCompare for the published curves. Curves already compared with the
+# same inputsKey keep their rows; the others (new, rebuilt, or loaded from the curve cache) are
+# converted with every method (compareCurves(), R/boudewynConvert.R); rows of curves no longer
+# published are dropped. Rows in yieldCurves curve order.
+.updateCompare <- function(sim) {
+  eligible <- .eligibleCurves(sim)
+  ik <- vapply(eligible, function(cv) attr(cv, "inputsKey"), character(1))
+  done <- mod$compareKeys[names(eligible)]
+  todo <- names(eligible)[is.na(done) | done != ik]
+  old <- sim$yieldCurvesCompare
+  if (is.null(old)) old <- compareCurves(list(), list(), mod$volumeMethod, mod$compareMethods,
+                                         mod$volumeTables, P(sim)$minMerchAge)
+  if (length(todo) > 0) {
+    keys <- boudewynKeysForSpecies(sub("\\|.*", "", todo), P(sim)$boudewynJurisdiction,
+                                   P(sim)$boudewynEcozone)
+    new <- compareCurves(eligible[todo], keys, mod$volumeMethod, mod$compareMethods,
+                         mod$volumeTables, P(sim)$minMerchAge)
+    old <- data.table::rbindlist(list(old[!old$curveID %in% todo], new))
+    mod$compareKeys[todo] <- ik[todo]
+  }
+  out <- old[old$curveID %in% names(eligible)]
+  sim$yieldCurvesCompare <- out[order(match(out$curveID, names(eligible)))]
   sim
 }
 
@@ -149,12 +221,17 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
 # current inputs and parameters (eligibleCurves(), R/curveCache.R), in ws3YieldCurves order. Curves
 # cached under another configuration stay in ws3YieldCurves (unchanged) but are not published.
 publishYieldCurves <- function(sim) {
-  eligible <- eligibleCurves(sim$ws3YieldCurves, sim$species, sim$speciesEcoregion,
-                             P(sim)$maxSimAge, P(sim)$boudewynJurisdiction, P(sim)$boudewynEcozone,
-                             minMerchAge = P(sim)$minMerchAge)
+  eligible <- .eligibleCurves(sim)
   nOut <- length(sim$ws3YieldCurves) - length(eligible)
   if (nOut > 0)
     message("biomass_yieldTablesWS3: ", nOut, " cached curve(s) built from other inputs or ",
             "parameters are kept in ws3YieldCurves but left out of yieldCurves")
-  ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction, source = yieldCurvesSource(sim))
+  ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction, source = yieldCurvesSource(sim),
+                         conversion = mod$volumeMethod$label)
+}
+
+.eligibleCurves <- function(sim) {
+  eligibleCurves(sim$ws3YieldCurves, sim$species, sim$speciesEcoregion,
+                 P(sim)$maxSimAge, P(sim)$boudewynJurisdiction, P(sim)$boudewynEcozone,
+                 minMerchAge = P(sim)$minMerchAge, conversion = mod$conversionKey)
 }
