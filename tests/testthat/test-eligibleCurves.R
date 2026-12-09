@@ -4,13 +4,13 @@
 # jurisdiction / ecozone / parameters
 cachedCurve <- function(key, vol, juris = "BC", ecozone = NA_integer_, species = mock_species(),
                         speciesEcoregion = mock_speciesEcoregion(), maxSimAge = 300L,
-                        minMerchAge = 15L) {
+                        minMerchAge = 15L, conversion = mockConv) {
   parts <- strsplit(key, "|", fixed = TRUE)[[1]]
   bk <- boudewynKeysForSpecies(parts[1], juris, ecozone)[[parts[1]]]
   d <- data.frame(age = 0:3, vol_m3ha = c(0, vol / 4, vol / 2, vol),
                   lowConfidence = FALSE, B_gm2 = c(0, 1000, 2000, 4000))
   attr(d, "inputsKey") <- curveInputsKey(parts[1], parts[3], species, speciesEcoregion, maxSimAge,
-                                         bk, minMerchAge = minMerchAge)
+                                         bk, minMerchAge = minMerchAge, conversion = conversion)
   d
 }
 
@@ -24,30 +24,29 @@ withABLookup <- function(env = parent.frame()) {
 }
 
 eligible <- function(cache, juris = "BC", ecozone = NA_integer_, species = mock_species(),
-                     speciesEcoregion = mock_speciesEcoregion(), maxSimAge = 300L, minMerchAge = 15L)
-  eligibleCurves(cache, species, speciesEcoregion, maxSimAge, juris, ecozone, minMerchAge)
+                     speciesEcoregion = mock_speciesEcoregion(), maxSimAge = 300L, minMerchAge = 15L,
+                     conversion = mockConv)
+  eligibleCurves(cache, species, speciesEcoregion, maxSimAge, juris, ecozone, minMerchAge, conversion)
 
 test_that("with an unchanged configuration every cached curve is eligible and the table is the same", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   cache <- list("Pice_gla|low|ECO_2"  = cachedCurve("Pice_gla|low|ECO_2", 40),
                 "Pice_mar|high|ECO_1" = cachedCurve("Pice_mar|high|ECO_1", 100),
                 "Pice_mar|med|ECO_1"  = cachedCurve("Pice_mar|med|ECO_1", 70),
                 "Pice_mar|low|ECO_2"  = cachedCurve("Pice_mar|low|ECO_2", 30))
   expect_identical(eligible(cache), cache)
-  expect_identical(ws3CurvesToYieldCurves(eligible(cache), "BC", source = ytSource), ws3CurvesToYieldCurves(cache, "BC", source = ytSource))
+  expect_identical(ws3CurvesToYieldCurves(eligible(cache), "BC", source = ytSource, conversion = mockLabel), ws3CurvesToYieldCurves(cache, "BC", source = ytSource, conversion = mockLabel))
   expect_identical(eligible(list()), list())
 })
 
 test_that("a BC-built cached curve is not published after switching to AB (Codex final review, 3)", {
-  skip_if_no_boudewyn()
   withABLookup()
   # cache from an earlier BC run, then today's AB run builds Sp|low|E1 only
   cache <- list("Pice_mar|high|ECO_1" = cachedCurve("Pice_mar|high|ECO_1", 100, juris = "BC"),
                 "Pice_mar|low|ECO_1"  = cachedCurve("Pice_mar|low|ECO_1", 50, juris = "AB"))
   ab <- eligible(cache, juris = "AB")
   expect_identical(names(ab), "Pice_mar|low|ECO_1")
-  yc <- ws3CurvesToYieldCurves(ab, "AB", source = ytSource)
+  yc <- ws3CurvesToYieldCurves(ab, "AB", source = ytSource, conversion = mockLabel)
   expect_false("Pice_mar|high|ECO_1" %in% yc$curveID)   # a classifier asking for it gets no exact hit
   expect_equal(max(yc$volume), 50)
   # and the other way round: back to BC, the AB curve is left out
@@ -58,7 +57,6 @@ test_that("a BC-built cached curve is not published after switching to AB (Codex
 })
 
 test_that("curves cached under other parameters or species traits are left out, in cache order", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   sp2 <- mock_species(); sp2[speciesCode == "Pice_mar", growthcurve := 0.5]
   cache <- list("Pice_gla|low|ECO_2"  = cachedCurve("Pice_gla|low|ECO_2", 40),
@@ -77,7 +75,6 @@ test_that("curves cached under other parameters or species traits are left out, 
 })
 
 test_that("curves that cannot be keyed now are left out; species not yet supplied gives none", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   ok <- cachedCurve("Pice_mar|med|ECO_1", 70)
   noKey <- ok; attr(noKey, "inputsKey") <- NULL
@@ -90,7 +87,20 @@ test_that("curves that cannot be keyed now are left out; species not yet supplie
   expect_identical(names(eligible(cache)), "Pice_mar|med|ECO_1")
   expect_length(eligible(cache, species = NULL), 0L)
   expect_length(eligible(cache, speciesEcoregion = NULL), 0L)
-  expect_identical(ws3CurvesToYieldCurves(eligible(cache, species = NULL), "BC", source = ytSource),
+  expect_identical(ws3CurvesToYieldCurves(eligible(cache, species = NULL), "BC", source = ytSource, conversion = mockLabel),
                    integrationSchemas::newYieldCurves())
   expect_error(eligible(cache, ecozone = 1.5), "boudewynEcozone")
+})
+
+test_that("curves cached with another conversion method or other tables are left out", {
+  loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
+  split <- "boudewynSplit|NFI-current@00000000;tableMerch@00000000"
+  cache <- list("Pice_mar|med|ECO_1" = cachedCurve("Pice_mar|med|ECO_1", 70),          # mockConv
+                "Pice_gla|low|ECO_2" = cachedCurve("Pice_gla|low|ECO_2", 40, conversion = split),
+                "Pice_mar|low|ECO_2" = cachedCurve("Pice_mar|low|ECO_2", 20,
+                                                   conversion = "boudewynInverse|NFI-current@11111111"))
+  expect_identical(names(eligible(cache)), "Pice_mar|med|ECO_1")
+  expect_identical(names(eligible(cache, conversion = split)), "Pice_gla|low|ECO_2")
+  expect_error(eligibleCurves(cache, mock_species(), mock_speciesEcoregion(), 300L, "BC", NA_integer_, 15L),
+               "conversion")
 })

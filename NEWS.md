@@ -1,3 +1,65 @@
+# biomass_yieldTablesWS3 0.4.0
+
+## New
+
+* The biomass to merchantable volume conversion goes through the package
+  `biomassVolumeConversion` (`merchVolume()`), with the method chosen by the new parameter
+  `volumeConversion` (a method registered there; default `"boudewynSplit"`). The 0.2-0.3
+  conversion stays available as `volumeConversion = "boudewynInverse"`. LandR biomass (g/m2) is
+  passed as AGB in t/ha (g/m2 / 100); `minMerchAge` is passed to the method's onset rule, which
+  replaces the module's own zeroing of young ages.
+* Optional input object `volumeConversionMethod` (a method object, method list or whole-chain
+  function, resolved with `biomassVolumeConversion::merchVolumeMethod()`): when supplied it
+  overrides `volumeConversion`, with a message. A method without tables (e.g. a plain function)
+  fetches nothing, so it runs offline.
+* Method identity (`methodId()`): a registered method, unchanged, is known by its name; any other
+  method (a modified copy of a registered one, a custom function, an edited function) by
+  `<name>#<8 hexadecimal digits>`, a digest of its definition (stage and onset names, and the
+  deparsed code of its functions, independent of their environments). This id is used in the
+  cache key, in the `method` column of `yieldCurvesCompare` and to tell the conversion method
+  apart from the comparison methods. The id covers code only: not values a function captures from
+  its environment (`mk(1)` and `mk(2)` made by one function factory get the same id), and not what
+  a registered name points to (a method or stage re-registered with `overwrite = TRUE` under the
+  same name keeps its id). After such a change, clear the curve cache
+  (`outputPath(sim)/ws3YieldCurves.rds`) or make the id change: for a registered or re-registered
+  method, select it under a new method name; for an unregistered (custom) method, a new label also
+  works, since its digest includes the label. Otherwise the curves cached under the old definition
+  are reused.
+* Parameter `volumeConversionCompare` (default empty) and output `yieldCurvesCompare`
+  (`curveID`, `age`, `method`, `volume`, `stem`, `merchStem`): every published curve converted
+  with the conversion method and each comparison method, plus one log line per curve with the
+  largest ratio between methods (max / min over the finite, positive volumes at each age that has
+  at least two and whose largest volume is at least 1 m3/ha). The conversion method's block is
+  computed with the same tables as its curves, so it equals `yieldCurves`; the comparison methods
+  get their own tables. Filled at init when `yieldCurves` is (cached curves), and at each update. Naming
+  only the conversion method gives its own block. A comparison method that fails for some species
+  keys warns (once per method) and gets `NA` there; the run continues. A failure to fetch a
+  comparison method's tables stops init.
+* The parameter tables are fetched at init with
+  `biomassVolumeConversion::merchVolumeTables(dir = inputPath(sim))` (prepInputs): once for the
+  conversion method (its versions go into the cache key) and, with a comparison, once for all
+  compared methods. `boudewynSplit` also needs `merchantabilityParams.csv` from Google Drive (see
+  that function's help on authentication). The module no longer reads NFI Tables 3 to 7 itself.
+* Needs `biomassVolumeConversion` 0.1.0 (pinned to commit 6221dc1), `digest`, and `CBMutils` pinned to
+  99809d2 (the commit `biomassVolumeConversion` needs; it adds functions and does not change
+  `AGBtoM3()`).
+
+## Behaviour changes
+
+| What | Before (0.3.2) | Now (0.4.0) |
+|---|---|---|
+| Default conversion | Exact inverse of the Boudewyn chain (`CBMutils::AGBtoM3()`) with the blend across ambiguous ranges | `boudewynSplit`: AGB-keyed stemwood share (NFI Tables 6_tb, 7_tb), merchantable share (tableMerch), inverse of eq. 1. Volumes change. `volumeConversion = "boudewynInverse"` gives the 0.3.2 curves (relative difference below 1e-7, same `lowConfidence`), except the two cases below |
+| Cached curves | Kept when the inputs match; the key held the Boudewyn Table 3-7 coefficients | The curve algorithm version is 3, so every curve cached by 0.3.x is rebuilt once. `inputsKey` no longer holds the coefficients; it ends with `\|conv=<methodId>\|<table versions>`, the versions being the conversion method's own `paramVersion` values (sets sorted, `none` without tables). A curve is rebuilt when the method changes (another method, a modified copy, an edited function; not a changed captured value or a re-registration under the same name, see above) or when a table version changes. With `biomassVolumeConversion` 0.1.0 (pinned commit 6221dc1) the version of each NFI set (`nfi_current`, `nfi_2007`) covers every file of the set, and `tableMerch`'s version its whole file (or the normalised table when given as a table), so an edit of any table file the method uses (e.g. Table 6_tb, or Tables 4 to 7 under `boudewynInverse`) rebuilds its curves |
+| `yieldCurves$conversion` | `"Boudewyn2007 exact inverse (CBMutils::AGBtoM3)"` | The method's label, e.g. `"Boudewyn2007 split (6_tb, tableMerch, eq. 1)"`; unchanged text with `"boudewynInverse"`. A method that is not the registered one of its name but carries a registered name or label gets `" (modified)"` appended |
+| `yieldCurvesCompare` | Absent | New output, only when `volumeConversionCompare` is not empty |
+| Young ages | Zeroed by the module below `minMerchAge` | Zeroed by the method's onset rule (`age >= minMerchAge & age > 0`); same result, except at age 0 with `minMerchAge = 0`: 0.3.2 converted the biomass at age 0 (a volume above 0 when biomass is above 0), now the volume is 0. LandR trajectories start at biomass 0, so curves are unchanged |
+| Missing biomass | Volume 0, `lowConfidence` `TRUE`, warning; below `minMerchAge`: volume 0, `lowConfidence` `FALSE`, no warning | Volume 0, `lowConfidence` `TRUE` and the warning of `merchVolume()` at every age, below `minMerchAge` too |
+
+`ws3CurvesToYieldCurves()` takes a new argument `conversion`; `curveInputsKey()` and
+`eligibleCurves()` take `conversion` (the method's key). `boudewynBiomassToVol()` takes `method`
+and `tables`; the blend code moved to `biomassVolumeConversion` (method `boudewynInverse`).
+`loadBoudewynTable()` and `boudewynCoefficients()` are removed (nothing uses them now).
+
 # biomass_yieldTablesWS3 0.3.2
 
 ## Bug fixes
