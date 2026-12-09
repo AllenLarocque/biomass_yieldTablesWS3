@@ -29,7 +29,6 @@ eligible <- function(cache, juris = "BC", ecozone = NA_integer_, species = mock_
   eligibleCurves(cache, species, speciesEcoregion, maxSimAge, juris, ecozone, minMerchAge, conversion)
 
 test_that("with an unchanged configuration every cached curve is eligible and the table is the same", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   cache <- list("Pice_gla|low|ECO_2"  = cachedCurve("Pice_gla|low|ECO_2", 40),
                 "Pice_mar|high|ECO_1" = cachedCurve("Pice_mar|high|ECO_1", 100),
@@ -41,7 +40,6 @@ test_that("with an unchanged configuration every cached curve is eligible and th
 })
 
 test_that("a BC-built cached curve is not published after switching to AB (Codex final review, 3)", {
-  skip_if_no_boudewyn()
   withABLookup()
   # cache from an earlier BC run, then today's AB run builds Sp|low|E1 only
   cache <- list("Pice_mar|high|ECO_1" = cachedCurve("Pice_mar|high|ECO_1", 100, juris = "BC"),
@@ -59,7 +57,6 @@ test_that("a BC-built cached curve is not published after switching to AB (Codex
 })
 
 test_that("curves cached under other parameters or species traits are left out, in cache order", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   sp2 <- mock_species(); sp2[speciesCode == "Pice_mar", growthcurve := 0.5]
   cache <- list("Pice_gla|low|ECO_2"  = cachedCurve("Pice_gla|low|ECO_2", 40),
@@ -78,7 +75,6 @@ test_that("curves cached under other parameters or species traits are left out, 
 })
 
 test_that("curves that cannot be keyed now are left out; species not yet supplied gives none", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   ok <- cachedCurve("Pice_mar|med|ECO_1", 70)
   noKey <- ok; attr(noKey, "inputsKey") <- NULL
@@ -97,7 +93,6 @@ test_that("curves that cannot be keyed now are left out; species not yet supplie
 })
 
 test_that("curves cached with another conversion method or other tables are left out", {
-  skip_if_no_boudewyn()
   loadSpeciesLookup(file.path("..", "..", "data", "species_boudewyn_lookup.csv"))
   split <- "boudewynSplit|NFI-current@00000000;tableMerch@00000000"
   cache <- list("Pice_mar|med|ECO_1" = cachedCurve("Pice_mar|med|ECO_1", 70),          # mockConv

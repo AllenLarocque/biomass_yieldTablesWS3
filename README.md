@@ -40,14 +40,21 @@ their documentation are in that package; the built-in ones are:
 | `"boudewynHybrid"` | 6_tb stemwood → inverse of eq. 2-3 → inverse of eq. 1 | For comparison |
 
 - Below `minMerchAge` (default 15 years) volume is 0: the method's onset rule.
-- The tables are fetched once at init by `biomassVolumeConversion::merchVolumeTables()` into
-  `inputPath(sim)` (prepInputs), only for the methods in use. Their version (`paramVersion`) and
-  the method's name are part of each cached curve's `inputsKey`, so changing either rebuilds the
-  curves.
+- The tables are fetched at init by `biomassVolumeConversion::merchVolumeTables()` into
+  `inputPath(sim)` (prepInputs), only for the methods in use; a method without tables fetches
+  nothing and runs offline. The conversion method's id (its registered name, or
+  `<name>#<digest of its definition>` for a modified or custom method) and the versions of its own
+  tables (`paramVersion`) are part of each cached curve's `inputsKey`: another method, an edited
+  method or a new table version rebuilds the curves. With `biomassVolumeConversion` at 4b22ff2 a
+  table set's version covers only its Table 3 file; with the package's fix it covers every file of
+  the set.
+- `yieldCurves$conversion` is the method's label, with " (modified)" appended for a method that
+  carries a registered name or label without being that registered method.
 - `volumeConversionCompare` (default empty) names further methods: every published curve is also
   converted with them, into `yieldCurvesCompare`, with one log line per curve giving the largest
-  volume ratio between the methods. A comparison method that fails for some species keys warns
-  and gets `NA` volumes; the run continues.
+  volume ratio between the methods (max / min of the positive volumes at an age). A comparison
+  method that fails for some species keys warns and gets `NA` volumes; the run continues. A
+  failure to fetch a comparison method's tables stops init.
 - Version 0.1.0 used the Table 6_tb stemwood share of biomass as merchantable-tree stemwood and
   inverted Table 3, which overstated merchantable volume. See `NEWS.md`.
 
@@ -125,7 +132,8 @@ modules = c(
 - R: `SpaDES.core`, `data.table`, `terra`, `qs2`
 - Biomass_core (downloaded automatically if not present in `modulePath`)
 - `biomassVolumeConversion`, `CBMutils`
-- NFIS Boudewyn tables (and, for `boudewynSplit`, `merchantabilityParams.csv`): downloaded automatically on first run to `inputPath(sim)`
+- `digest`
+- The methods' tables (NFI Boudewyn tables and, for `boudewynSplit`, `merchantabilityParams.csv`): downloaded automatically on first run to `inputPath(sim)` by `biomassVolumeConversion::merchVolumeTables()`
 
 ## Related Modules
 

@@ -12,6 +12,7 @@ Imports:
     biomassVolumeConversion,
     CBMutils,
     data.table,
+    digest,
     integrationSchemas (>= 0.4.2),
     reproducible,
     terra

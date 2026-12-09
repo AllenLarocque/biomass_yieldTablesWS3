@@ -48,6 +48,19 @@ test_that("missing biomass still gives volume 0, flagged low confidence, with a 
   expect_equal(new$vol_m3ha, ref$vol_m3ha, tolerance = 1e-7)
 })
 
+test_that("known differences from 0.3.2 (NEWS): missing biomass below onset; age 0 with minMerchAge 0", {
+  # missing biomass below minMerchAge: flagged now, not in 0.3.2; volume 0 in both
+  ageB <- data.frame(age = c(5L, 40L), B_gm2 = c(NA, 6000))
+  new <- suppressWarnings(convert(ageB, 105L, "boudewynInverse"))
+  ref <- suppressWarnings(boudewynBiomassToVol_v032(ageB, ytParams(105L)))
+  expect_identical(new$vol_m3ha[1], 0)
+  expect_identical(c(new$lowConfidence[1], ref$lowConfidence[1]), c(TRUE, FALSE))
+  # age 0 with biomass and minMerchAge = 0: the onset rule (age > 0) gives 0; 0.3.2 gave a volume
+  ageB <- data.frame(age = 0L, B_gm2 = 3000)
+  expect_identical(convert(ageB, 105L, "boudewynInverse", minMerchAge = 0L)$vol_m3ha, 0)
+  expect_gt(boudewynBiomassToVol_v032(ageB, ytParams(105L), minMerchAge = 0L)$vol_m3ha, 0)
+})
+
 # ── default method ──────────────────────────────────────────────────────────────────────────────
 
 test_that("the default method is boudewynSplit, on AGB in t/ha (g/m2 / 100)", {
@@ -77,42 +90,117 @@ test_that("resolveVolumeConversion: the parameter, the overriding input object, 
   r <- resolveVolumeConversion("boudewynSplit")
   expect_s3_class(r$method, "mvMethod")
   expect_identical(r$method$name, "boudewynSplit")
+  expect_identical(r$id, "boudewynSplit")
+  expect_identical(r$label, splitLabel)
   expect_identical(r$compare, list())
+  expect_false(r$compareRequested)
   r <- resolveVolumeConversion("boudewynInverse", c("boudewynSplit", "boudewynHybrid"))
   expect_identical(vapply(r$compare, `[[`, "", "name"), c("boudewynSplit", "boudewynHybrid"))
-  # the conversion method itself is left out of the comparison list, with a message
+  expect_true(r$compareRequested)
+  # the conversion method itself is compared once, with a message
   expect_message(r <- resolveVolumeConversion("boudewynSplit", c("boudewynSplit", "boudewynHybrid")),
                  "boudewynSplit")
   expect_identical(vapply(r$compare, `[[`, "", "name"), "boudewynHybrid")
+  # naming only the conversion method still asks for the comparison output
+  expect_message(r <- resolveVolumeConversion("boudewynSplit", "boudewynSplit"), "compared once")
+  expect_identical(r$compare, list())
+  expect_true(r$compareRequested)
   # an input object (method object or function) overrides the parameter, with a message
   expect_message(r <- resolveVolumeConversion("boudewynSplit", override = "boudewynInverse"),
                  "overrides")
-  expect_identical(r$method$name, "boudewynInverse")
+  expect_identical(r$id, "boudewynInverse")
+  expect_identical(r$label, inverseLabel)
   f <- function(x, tables) data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
   attr(f, "label") <- "toy"
   expect_message(r <- resolveVolumeConversion("boudewynSplit", override = f), "overrides")
   expect_identical(r$method$name, "toy")
+  expect_match(r$id, "^toy#[0-9a-f]{8}$")
+  expect_identical(r$label, "toy")
   expect_message(r <- resolveVolumeConversion("boudewynSplit",
                    override = biomassVolumeConversion::merchVolumeMethod("boudewynHybrid")), "overrides")
-  expect_identical(r$method$name, "boudewynHybrid")
+  expect_identical(r$id, "boudewynHybrid")
   expect_error(resolveVolumeConversion("noSuchMethod"), "noSuchMethod")
   expect_error(resolveVolumeConversion(c("boudewynSplit", "boudewynInverse")), "volumeConversion")
   expect_error(resolveVolumeConversion("boudewynForward"), "toVolume")
 })
 
+# A modified copy of the registered split: another merch stage, same name and label
+modifiedSplit <- function() {
+  m <- biomassVolumeConversion::merchVolumeMethod("boudewynSplit")
+  m$stages$merch <- "eq23Inverse"
+  m
+}
+
+test_that("methodId: the registered name for a registered method, name#digest otherwise", {
+  expect_identical(methodId(biomassVolumeConversion::merchVolumeMethod("boudewynSplit")), "boudewynSplit")
+  idM <- methodId(modifiedSplit())
+  expect_match(idM, "^boudewynSplit#[0-9a-f]{8}$")
+  expect_identical(methodId(modifiedSplit()), idM)                 # stable
+  # two different unlabelled functions
+  f1 <- function(x, tables) data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  f2 <- function(x, tables) data.table(vol = 2 * x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  m1 <- biomassVolumeConversion::merchVolumeMethod(f1)
+  m2 <- biomassVolumeConversion::merchVolumeMethod(f2)
+  expect_identical(c(m1$name, m2$name), c("custom", "custom"))
+  expect_false(methodId(m1) == methodId(m2))
+  # two functions with one label
+  attr(f1, "label") <- "mine"; attr(f2, "label") <- "mine"
+  expect_false(methodId(biomassVolumeConversion::merchVolumeMethod(f1)) ==
+                 methodId(biomassVolumeConversion::merchVolumeMethod(f2)))
+  # the same code in another environment: the same id
+  f1b <- f1; environment(f1b) <- new.env()
+  expect_identical(methodId(biomassVolumeConversion::merchVolumeMethod(f1b)),
+                   methodId(biomassVolumeConversion::merchVolumeMethod(f1)))
+  # onset and chain are part of the definition
+  m <- biomassVolumeConversion::merchVolumeMethod("boudewynSplit")
+  m$onset <- function(x, tables, minMerchAge) x$age >= minMerchAge
+  expect_false(methodId(m) %in% c("boudewynSplit", idM))
+})
+
+test_that("a modified copy of a registered method: its own id and label, the registered one stays in the comparison", {
+  expect_message(r <- resolveVolumeConversion("boudewynSplit", c("boudewynSplit", "boudewynHybrid"),
+                                              override = modifiedSplit()), "overrides")
+  expect_identical(vapply(r$compare, `[[`, "", "name"), c("boudewynSplit", "boudewynHybrid"))
+  expect_identical(r$label, paste(splitLabel, "(modified)"))
+  # a custom function that borrows a registered label is not that method either
+  f <- function(x, tables) data.table(vol = x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)
+  attr(f, "label") <- splitLabel
+  expect_identical(conversionLabel(biomassVolumeConversion::merchVolumeMethod(f)), paste(splitLabel, "(modified)"))
+  # the comparison keeps both: the modified copy under its id
+  trj <- ytMockTrajectories(60L)
+  cv <- convert(trj[["Pice_gla|ECO_1"]], 105L, r$method); cv$B_gm2 <- trj[["Pice_gla|ECO_1"]]$B_gm2
+  cmp <- suppressMessages(compareCurves(list("Pice_gla|med|ECO_1" = cv),
+                                        boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+                                        r$method, r$compare, ytFixtureTables(), 15L))
+  expect_identical(unique(cmp$method), c(r$id, "boudewynSplit", "boudewynHybrid"))
+  expect_identical(cmp[method == r$id]$volume, cv$vol_m3ha)
+})
+
 # ── cache key ───────────────────────────────────────────────────────────────────────────────────
 
-test_that("conversionKey is the method name and its parameter version", {
-  tb <- ytFixtureTables()
-  pv <- attr(tb, "paramVersion")
-  ks <- conversionKey(biomassVolumeConversion::merchVolumeMethod("boudewynSplit"), tb)
-  expect_identical(ks, paste0("boudewynSplit|", pv[["nfi_current"]], ";", pv[["tableMerch"]]))
-  ki <- conversionKey(biomassVolumeConversion::merchVolumeMethod("boudewynInverse"), tb)
-  expect_identical(ki, paste0("boudewynInverse|", pv[["nfi_current"]]))
+test_that("conversionKey: the method id and its own tables' versions, sets sorted; no method code runs", {
+  d <- ytFixtureDir()
+  own <- function(name) ytLocalTables(list(biomassVolumeConversion::merchVolumeMethod(name)), dir = d)
+  tS <- own("boudewynSplit"); pv <- attr(tS, "paramVersion")
+  expect_setequal(names(pv), c("nfi_current", "tableMerch"))
+  expect_identical(conversionKey(biomassVolumeConversion::merchVolumeMethod("boudewynSplit"), tS),
+                   paste0("boudewynSplit|", pv[["nfi_current"]], ";", pv[["tableMerch"]]))
+  tI <- own("boudewynInverse")
+  expect_identical(conversionKey(biomassVolumeConversion::merchVolumeMethod("boudewynInverse"), tI),
+                   paste0("boudewynInverse|", attr(tI, "paramVersion")[["nfi_current"]]))
+  # sets in sorted order, whatever the attribute's order
+  tb <- structure(list(), paramVersion = c(tableMerch = "tableMerch@b", nfi_current = "NFI-current@a"))
+  expect_identical(tablesVersion(tb), "NFI-current@a;tableMerch@b")
+  expect_identical(tablesVersion(structure(list(), paramVersion = setNames(character(), character()))), "none")
+  # a method whose onset and chain would fail if called: the key is still built
+  boom <- function(x, tables) stop("chain called")
+  attr(boom, "label") <- "boom"
+  m <- biomassVolumeConversion::merchVolumeMethod(boom)
+  m$onset <- function(x, tables, minMerchAge) stop("onset called")
+  expect_match(conversionKey(m, ytLocalTables(list(m), dir = d)), "^boom#[0-9a-f]{8}\\|none$")
 })
 
 test_that("curveInputsKey ends with |conv=<method>|<paramVersion>, so a changed method or table rebuilds", {
-  skip_if_no_boudewyn()
   bk <- list(canfi_species = 101L, juris_id = "BC", ecozone = 9L)
   key <- function(conv) curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(),
                                        300L, bk, conversion = conv)
@@ -127,6 +215,8 @@ test_that("curveInputsKey ends with |conv=<method>|<paramVersion>, so a changed 
   expect_identical(staleDevTypes("Pice_mar|med|ECO_1", kS2, cache), "Pice_mar|med|ECO_1")
   expect_error(curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk),
                "conversion")
+  # the 0.3.x Boudewyn coefficient fields are gone: no table is read to build the key
+  expect_false(grepl("|table3=", kS, fixed = TRUE))
 })
 
 test_that("the curve algorithm version is bumped, so curves cached by 0.3.x are dropped", {
@@ -266,4 +356,123 @@ test_that("module: the volumeConversionMethod input object overrides the paramet
                                   biomassVolumeConversion::merchVolumeMethod("boudewynInverse"))))
   expect_true(any(grepl("overrides", msgs)))
   expect_identical(unique(sim$yieldCurves$conversion), inverseLabel)
+})
+
+# ── fix round 1 ─────────────────────────────────────────────────────────────────────────────────
+
+# SpaDES warns when a function is put in the simList (here: the volumeConversionMethod input
+# object); that warning only is muffled
+quietFn <- function(expr) withCallingHandlers(expr, warning = function(w)
+  if (grepl("has been added to the simList", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning"))
+
+test_that(".largestRatio: the largest max/min over the ages with at least two positive volumes", {
+  res <- data.table(curveID = "a", age = rep(c(40L, 41L), each = 3L), method = rep(c("A", "B", "C"), 2L),
+                    volume = c(20, 2, 0, 6, 4, 3))
+  expect_match(.largestRatio(res), "10.000 at age 40 (A 20.0 / B 2.0", fixed = TRUE)
+  res$volume <- c(NA, 2, 0, 0, 4, 0)
+  expect_match(.largestRatio(res), "no age where two methods")
+})
+
+test_that("a whole-call failure without failing keys says so in the warning", {
+  trj <- ytMockTrajectories(40L)
+  cv <- ytCurve(trj[["Pice_gla|ECO_1"]], 105L)   # before the mock
+  real <- biomassVolumeConversion::merchVolume
+  testthat::local_mocked_bindings(merchVolume = function(...) {
+    out <- real(...)
+    warning(warningCondition("whole call failed", method = "boudewynHybrid", keys = character(),
+                             error = "whole call failed", class = "mvMethodFailure"))
+    out
+  }, .package = "biomassVolumeConversion")
+  r <- resolveVolumeConversion("boudewynSplit", "boudewynHybrid")
+  w <- testthat::capture_warnings(suppressMessages(compareCurves(
+    list("Pice_gla|med|ECO_1" = cv), boudewynKeysForSpecies("Pice_gla", "BC", NA_integer_),
+    r$method, r$compare, ytFixtureTables(), 15L)))
+  expect_length(w, 1L)
+  expect_match(w, "failed on the whole call for 1 curve(s) (Pice_gla|med|ECO_1) although no single key failed",
+               fixed = TRUE)
+  expect_false(grepl("key(s) canfi_species", w, fixed = TRUE))
+})
+
+test_that("module: naming only the conversion method publishes yieldCurvesCompare with its block", {
+  sim <- suppressMessages(runYT(list(volumeConversionCompare = "boudewynSplit")))
+  cmp <- sim$yieldCurvesCompare
+  expect_s3_class(cmp, "data.table")
+  expect_identical(unique(cmp$method), "boudewynSplit")
+  expect_identical(nrow(cmp), nrow(sim$yieldCurves))
+})
+
+test_that("module: yieldCurvesCompare is filled at init when yieldCurves comes from the curve cache", {
+  inDir <- ytFixtureDir(); outDir <- tempfile("ytOut")
+  suppressMessages(runYT(inputPath = inDir, outputPath = outDir))     # fills the curve cache
+  withr::local_options(spades.useRequire = FALSE, spades.moduleCodeChecks = FALSE,
+                       reproducible.inputPaths = NULL)
+  testthat::local_mocked_bindings(merchVolumeTables = ytLocalTables, .package = "biomassVolumeConversion")
+  sim <- suppressMessages(SpaDES.core::simInit(
+    times = list(start = 1, end = 1), modules = "biomass_yieldTablesWS3",
+    params = list(.globals = list(ws3PeriodLength = 10L),
+                  biomass_yieldTablesWS3 = list(volumeConversionCompare = "boudewynInverse")),
+    objects = list(cohortData = mock_cohortData(), species = mock_species(),
+                   speciesEcoregion = mock_speciesEcoregion()),
+    paths = list(modulePath = normalizePath(file.path("..", "..", "..")), inputPath = inDir,
+                 outputPath = outDir, cachePath = tempfile("ytCache"))))
+  sim <- suppressMessages(SpaDES.core::spades(sim, events = list(biomass_yieldTablesWS3 = "init"),
+                                              debug = FALSE))   # init only, no updateCurves
+  expect_true("updateCurves" %in% SpaDES.core::events(sim)$eventType)   # still scheduled, not run
+  expect_gt(nrow(sim$yieldCurves), 0L)
+  expect_setequal(unique(sim$yieldCurvesCompare$curveID), unique(sim$yieldCurves$curveID))
+  expect_identical(unique(sim$yieldCurvesCompare$method), c("boudewynSplit", "boudewynInverse"))
+})
+
+test_that("module: a curve that goes ineligible and comes back keeps its comparison rows (Codex I5)", {
+  sim <- suppressMessages(runYT(list(volumeConversionCompare = "boudewynInverse")))
+  gla <- grep("^Pice_gla", unique(sim$yieldCurves$curveID), value = TRUE)
+  expect_length(gla, 1L)
+  se0 <- data.table::copy(sim$speciesEcoregion)
+  # year 11: no Pice_gla cohorts and other Pice_gla growth parameters: its cached curve is not eligible
+  sim <- suppressMessages(continueYT(sim, 11, function(s) {
+    s$cohortData <- s$cohortData[speciesCode != "Pice_gla"]
+    se <- data.table::copy(s$speciesEcoregion); se[speciesCode == "Pice_gla", maxB := maxB + 1]
+    s$speciesEcoregion <- se
+    s
+  }))
+  expect_false(gla %in% sim$yieldCurves$curveID)
+  expect_false(gla %in% sim$yieldCurvesCompare$curveID)
+  expect_true(gla %in% names(sim$ws3YieldCurves))
+  # year 21: the parameters are back: the cached curve is eligible again, with its comparison rows
+  sim <- suppressMessages(continueYT(sim, 21, function(s) { s$speciesEcoregion <- se0; s }))
+  expect_true(gla %in% sim$yieldCurves$curveID)
+  expect_identical(unique(sim$yieldCurvesCompare[curveID == gla]$method), c("boudewynSplit", "boudewynInverse"))
+  expect_identical(sim$yieldCurvesCompare[curveID == gla & method == "boudewynSplit"]$volume,
+                   sim$yieldCurves[curveID == gla]$volume)
+})
+
+test_that("module: an edited custom function rebuilds the cached curves in the same output folder", {
+  mk <- function(k) {
+    f <- eval(bquote(function(x, tables)
+      data.table::data.table(vol = .(k) * x$AGB, lowConfidence = FALSE, stem = x$AGB, merchStem = x$AGB)))
+    attr(f, "label") <- "mine"
+    f
+  }
+  inDir <- ytFixtureDir(); outDir <- tempfile("ytOut")
+  sim1 <- quietFn(suppressMessages(runYT(objects = list(volumeConversionMethod = mk(1)),
+                                         inputPath = inDir, outputPath = outDir)))
+  n <- length(unique(sim1$yieldCurves$curveID))
+  msgs <- testthat::capture_messages(sim2 <- quietFn(runYT(objects = list(volumeConversionMethod = mk(2)),
+                                                           inputPath = inDir, outputPath = outDir)))
+  expect_true(any(grepl(sprintf("%d of them cached from different inputs", n), msgs)))
+  expect_equal(sim2$yieldCurves$volume, 2 * sim1$yieldCurves$volume)
+  expect_identical(unique(sim2$yieldCurves$conversion), "mine")
+})
+
+test_that("module: a table-free override runs offline, with an empty input folder and no fetch", {
+  f <- function(x, tables) data.table::data.table(vol = 0.5 * x$AGB, lowConfidence = FALSE,
+                                                  stem = x$AGB, merchStem = 0.6 * x$AGB)
+  attr(f, "label") <- "half"
+  inDir <- tempfile("ytEmptyIn"); dir.create(inDir)
+  sim <- quietFn(suppressMessages(runYT(objects = list(volumeConversionMethod = f), inputPath = inDir,
+                                        mockTables = FALSE)))
+  expect_gt(nrow(sim$yieldCurves), 0L)
+  expect_identical(unique(sim$yieldCurves$conversion), "half")
+  expect_true(all(grepl("\\|conv=half#[0-9a-f]{8}\\|none$", vapply(sim$ws3YieldCurves, attr, "", "inputsKey"))))
+  expect_length(list.files(inDir, recursive = TRUE), 0L)
 })

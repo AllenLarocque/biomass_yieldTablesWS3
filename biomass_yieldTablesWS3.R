@@ -10,7 +10,7 @@ defineModule(sim, list(
   timeunit    = "year",
   citation    = list(),
   documentation = list(),
-  reqdPkgs    = list("data.table", "terra", "reproducible",
+  reqdPkgs    = list("data.table", "digest", "terra", "reproducible",
                      "AllenLarocque/CBMutils@99809d2932da8738143749a65c7ac57a5df74346",
                      "AllenLarocque/biomassVolumeConversion@4b22ff211a1f6d8506e5d6ac9fa97c4267915193",
                      "AllenLarocque/integrationSchemas@10e542c34c326820d4dd20d374f117730c82744a (>= 0.5.0)"),
@@ -43,7 +43,9 @@ defineModule(sim, list(
                     paste("Further biomassVolumeConversion methods to convert every published curve",
                           "with, for comparison: they fill the output yieldCurvesCompare and do not",
                           "change yieldCurves. A method that fails for some species keys warns and",
-                          "gets NA volumes there; the run continues. Empty (default): no comparison"))
+                          "gets NA volumes there; the run continues. A failure to fetch a comparison",
+                          "method's tables stops init. Naming only the conversion method publishes its",
+                          "own block. Empty (default): no comparison"))
   ),
   inputObjects = bindrows(
     expectsInput("cohortData",       "data.table", "LandR cohort data",         "Biomass_core"),
@@ -65,11 +67,13 @@ defineModule(sim, list(
                         "(each curve's inputsKey equals the one computed now for its dev type), as",
                         "the shared yieldCurves table (integrationSchemas): curveID = dev type tuple",
                         "string, volume m3/ha, biomass Mg/ha, conversion = the conversion method's",
-                        "label, plus lowConfidence")),
+                        "label (with ' (modified)' when it is not the registered method of its name",
+                        "or label), plus lowConfidence")),
     createsOutput("yieldCurvesCompare", "data.table",
                   paste("Only when volumeConversionCompare is not empty: the curves of yieldCurves",
                         "converted with the conversion method and each comparison method, columns",
-                        "curveID, age, method (biomassVolumeConversion method name), volume (m3/ha),",
+                        "curveID, age, method (method name; name#digest for a modified or unregistered",
+                        "method), volume (m3/ha),",
                         "stem and merchStem (stemwood and merchantable stemwood, t/ha). The conversion",
                         "method's rows equal yieldCurves; a comparison method that failed for a curve",
                         "has NA there"))
@@ -87,27 +91,32 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
       .sourceHelper("curveCache.R")
       .sourceHelper("boudewynConvert.R")
       .sourceHelper("simStand.R")
-      # Read the species -> Boudewyn lookup from this module's data/, and the Boudewyn Tables 3 to 7
-      # from inputPath(sim), wherever R was started: cached curves' inputsKey needs both every period
+      # Read the species -> Boudewyn keys lookup from this module's data/
       loadSpeciesLookup(file.path(dir, "data", "species_boudewyn_lookup.csv"))
       # The conversion method (parameter volumeConversion, or the input object
-      # volumeConversionMethod) and the comparison methods; their parameter tables, fetched once with
-      # prepInputs() into inputPath(sim) (biomassVolumeConversion::merchVolumeTables())
+      # volumeConversionMethod) and the comparison methods, with their parameter tables, fetched
+      # once with prepInputs() into inputPath(sim) (biomassVolumeConversion::merchVolumeTables()).
+      # The conversion method's own tables give the table versions in the cached curves' inputsKey;
+      # the comparison has its own load (all its methods' sets). A method without tables fetches
+      # nothing.
       conv <- resolveVolumeConversion(P(sim)$volumeConversion, P(sim)$volumeConversionCompare,
                                       sim$volumeConversionMethod)
       mod$volumeMethod   <- conv$method
+      mod$volumeLabel    <- conv$label
       mod$compareMethods <- conv$compare
+      mod$compareOn      <- conv$compareRequested
       mod$volumeTables   <- biomassVolumeConversion::merchVolumeTables(
-        methods = c(list(conv$method), conv$compare), dir = inputPath(sim))
+        methods = list(conv$method), dir = inputPath(sim))
       mod$conversionKey  <- conversionKey(conv$method, mod$volumeTables)
+      if (mod$compareOn)
+        mod$compareTables <- biomassVolumeConversion::merchVolumeTables(
+          methods = c(list(conv$method), conv$compare), dir = inputPath(sim))
       mod$compareKeys    <- character(0)   # curveID -> inputsKey of the curves in yieldCurvesCompare
-      # Boudewyn Tables 3 to 7 for the coefficients in each cached curve's inputsKey: the files
-      # merchVolumeTables() just placed in inputPath(sim) (appendix2_table<N>.csv)
-      for (tbl in paste0("table", 3:7)) loadBoudewynTable(tbl, dir = inputPath(sim))
 
       cachePath <- file.path(outputPath(sim), "ws3YieldCurves.rds")
       sim$ws3YieldCurves <- dropObsoleteCurves(loadCurveCache(cachePath))
       sim$yieldCurves <- publishYieldCurves(sim)
+      if (mod$compareOn && nrow(sim$yieldCurves) > 0) sim <- .updateCompare(sim)
 
       sim <- scheduleEvent(sim, start(sim), "biomass_yieldTablesWS3", "updateCurves",
                            eventPriority = 1)   # priority 1 = runs before ws3Plan (priority 2)
@@ -188,14 +197,15 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
     message("biomass_yieldTablesWS3: all dev type curves already cached")
   }
   sim$yieldCurves <- publishYieldCurves(sim)
-  if (length(mod$compareMethods) > 0) sim <- .updateCompare(sim)
+  if (mod$compareOn) sim <- .updateCompare(sim)
   sim
 }
 
 # .updateCompare(): yieldCurvesCompare for the published curves. Curves already compared with the
 # same inputsKey keep their rows; the others (new, rebuilt, or loaded from the curve cache) are
 # converted with every method (compareCurves(), R/boudewynConvert.R); rows of curves no longer
-# published are dropped. Rows in yieldCurves curve order.
+# published are dropped, and so are their entries in mod$compareKeys, so a curve that is published
+# again is compared again. Rows in yieldCurves curve order.
 .updateCompare <- function(sim) {
   eligible <- .eligibleCurves(sim)
   ik <- vapply(eligible, function(cv) attr(cv, "inputsKey"), character(1))
@@ -203,16 +213,17 @@ doEvent.biomass_yieldTablesWS3 <- function(sim, eventTime, eventType) {
   todo <- names(eligible)[is.na(done) | done != ik]
   old <- sim$yieldCurvesCompare
   if (is.null(old)) old <- compareCurves(list(), list(), mod$volumeMethod, mod$compareMethods,
-                                         mod$volumeTables, P(sim)$minMerchAge)
+                                         mod$compareTables, P(sim)$minMerchAge)
   if (length(todo) > 0) {
     keys <- boudewynKeysForSpecies(sub("\\|.*", "", todo), P(sim)$boudewynJurisdiction,
                                    P(sim)$boudewynEcozone)
     new <- compareCurves(eligible[todo], keys, mod$volumeMethod, mod$compareMethods,
-                         mod$volumeTables, P(sim)$minMerchAge)
+                         mod$compareTables, P(sim)$minMerchAge)
     old <- data.table::rbindlist(list(old[!old$curveID %in% todo], new))
     mod$compareKeys[todo] <- ik[todo]
   }
   out <- old[old$curveID %in% names(eligible)]
+  mod$compareKeys <- mod$compareKeys[names(mod$compareKeys) %in% names(eligible)]
   sim$yieldCurvesCompare <- out[order(match(out$curveID, names(eligible)))]
   sim
 }
@@ -227,7 +238,7 @@ publishYieldCurves <- function(sim) {
     message("biomass_yieldTablesWS3: ", nOut, " cached curve(s) built from other inputs or ",
             "parameters are kept in ws3YieldCurves but left out of yieldCurves")
   ws3CurvesToYieldCurves(eligible, P(sim)$boudewynJurisdiction, source = yieldCurvesSource(sim),
-                         conversion = mod$volumeMethod$label)
+                         conversion = mod$volumeLabel)
 }
 
 .eligibleCurves <- function(sim) {

@@ -24,7 +24,7 @@ ytSource <- yieldCurvesSource(version = ytModuleVersion)
 # TESTTHAT_WD — absolute path to the project root.
 # Tests are 4 directory levels below the project root:
 #   <project>/modules/biomass_yieldTablesWS3/tests/testthat/
-# Used by loadBoudewynTable() and loadSpeciesLookup() to locate files in
+# Used by loadSpeciesLookup() and the species lookup test to locate files in
 # inputs/ and data/ relative to the project root.
 # testthat (>= 3) sets TESTTHAT_WD itself, to this test directory, so it is always overwritten
 # here (else every test that needs inputs/ or data/ skipped silently). The project root is

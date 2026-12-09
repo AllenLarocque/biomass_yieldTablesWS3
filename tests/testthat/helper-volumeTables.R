@@ -231,8 +231,8 @@ ytParams <- function(canfi_species, juris_id = "BC", ecozone = 9L, tables = ytFi
 
 # boudewynBiomassToVol() of module version 0.3.2 (exact inverse with the blend, its own age
 # zeroing), kept here, test-only, as the regression reference for volumeConversion =
-# "boudewynInverse". Same body; the parameters are passed in instead of read by
-# boudewynCoefficients().
+# "boudewynInverse". Same body; the parameters are passed in instead of read from the module's
+# own copy of the tables.
 boudewynBiomassToVol_v032 <- function(ageB, params, minMerchAge = 15L) {
   if (length(minMerchAge) != 1 || is.na(minMerchAge)) stop("minMerchAge must be a single non-missing number")
   minMerchAge <- as.integer(minMerchAge)
@@ -276,17 +276,29 @@ ytMockTrajectories <- function(maxAge = 300L) {
 # Runs the whole module (simInit + spades, start = end = 1: init and one updateCurves) on the mock
 # cohorts, with the fixture tables in inputPath. The module's merchVolumeTables() call is answered
 # by ytLocalTables() (same arguments, no prepInputs()). Returns the simList.
+# mockTables = FALSE runs the real merchVolumeTables() (only for a method without tables: no fetch).
+# end: the end year; updateCurves runs at 1, 11, 21, ... (ws3PeriodLength 10).
 runYT <- function(params = list(), objects = list(), inputPath = ytFixtureDir(),
-                  outputPath = tempfile("ytOut")) {
-  testthat::local_mocked_bindings(merchVolumeTables = ytLocalTables, .package = "biomassVolumeConversion")
+                  outputPath = tempfile("ytOut"), mockTables = TRUE, end = 1) {
+  if (mockTables)
+    testthat::local_mocked_bindings(merchVolumeTables = ytLocalTables, .package = "biomassVolumeConversion")
   withr::local_options(spades.useRequire = FALSE, spades.moduleCodeChecks = FALSE,
                        reproducible.inputPaths = NULL)
   sim <- SpaDES.core::simInit(
-    times = list(start = 1, end = 1), modules = "biomass_yieldTablesWS3",
+    times = list(start = 1, end = end), modules = "biomass_yieldTablesWS3",
     params = list(.globals = list(ws3PeriodLength = 10L), biomass_yieldTablesWS3 = params),
     objects = c(list(cohortData = mock_cohortData(), species = mock_species(),
                      speciesEcoregion = mock_speciesEcoregion()), objects),
     paths = list(modulePath = normalizePath(file.path("..", "..", "..")), inputPath = inputPath,
                  outputPath = outputPath, cachePath = tempfile("ytCache")))
+  SpaDES.core::spades(sim, debug = FALSE)
+}
+
+# Continues a simList from runYT() to year `end`, after `edit(sim)` changed its objects.
+continueYT <- function(sim, end, edit = identity) {
+  withr::local_options(spades.useRequire = FALSE, spades.moduleCodeChecks = FALSE,
+                       reproducible.inputPaths = NULL)
+  sim <- edit(sim)
+  SpaDES.core::end(sim) <- end
   SpaDES.core::spades(sim, debug = FALSE)
 }

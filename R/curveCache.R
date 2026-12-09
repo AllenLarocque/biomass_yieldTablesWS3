@@ -17,7 +17,8 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 # Version of the curve-building algorithm (simulateStand + boudewynBiomassToVol). Bump it when
 # either changes, so curves cached by the old code are rebuilt.
 # 2: exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3)
-# 3: conversion through biomassVolumeConversion (volumeConversion; the key names the method)
+# 3: conversion through biomassVolumeConversion (volumeConversion; the key names the method and
+#    its table versions instead of the Boudewyn Table 3-7 coefficients)
 .curveAlgorithmVersion <- 3L
 # The CBMutils and biomassVolumeConversion versions are not part of the key: bump this version when
 # re-pinning either changes curves.
@@ -26,9 +27,11 @@ diffDevTypes <- function(currentTuples, cachedKeys) {
 # on each cached curve as attr(curve, "inputsKey"). A dev type key (species|site quality|ecoregion)
 # names a curve but does not fix it: the curve also depends on the species traits and the
 # species x ecoregion growth parameters, which change when e.g. Biomass_speciesParameters fits them,
-# on the Boudewyn coefficients, and on the conversion method and its tables.
-# conversion: conversionKey() of the conversion method, "<method name>|<paramVersion>"; the key ends
-#   with "|conv=<conversion>".
+# on the species' Boudewyn keys (CanFI species, jurisdiction, ecozone), and on the conversion method
+# and its tables.
+# conversion: conversionKey() of the conversion method, "<methodId>|<table versions>"; the key ends
+#   with "|conv=<conversion>". The table versions are those biomassVolumeConversion records
+#   (paramVersion), so the tables themselves are not read here.
 curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, maxSimAge, boudKeys,
                            minMerchAge = 15L, conversion) {
   if (missing(conversion) || !is.character(conversion) || length(conversion) != 1L ||
@@ -48,7 +51,6 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
   # Exact, locale-independent encoding (hexadecimal floating point) of each value, after the same
   # coercions simulateStand() applies, so any change to an input changes the key
   hex <- function(x) sprintf("%a", as.numeric(x[1]))
-  coefs <- boudewynCoefficients(boudKeys$canfi_species, boudKeys$juris_id, boudKeys$ecozone)
   paste0("v", .curveAlgorithmVersion,
          "|longevity=", hex(as.integer(sp$longevity[1])), "|growthcurve=", hex(sp$growthcurve),
          "|mortalityshape=", hex(sp$mortalityshape),
@@ -56,23 +58,8 @@ curveInputsKey <- function(speciesCode, ecoregion, species, speciesEcoregion, ma
          "|maxSimAge=", hex(as.integer(maxSimAge)),
          "|canfi=", boudKeys$canfi_species, "|juris=", boudKeys$juris_id, "|ecozone=", boudKeys$ecozone,
          "|minMerchAge=", hex(as.integer(minMerchAge)),
-         paste0("|", names(.boudewynKeyFields), "=", vapply(names(.boudewynKeyFields), function(tn) {
-           row <- coefs[[tn]]
-           paste0(.boudewynKeyFields[[tn]], ":", vapply(.boudewynKeyFields[[tn]], function(f)
-             if (f %in% names(row)) hex(row[[f]]) else "absent", ""), collapse = ",")
-         }, ""), collapse = ""),
          "|conv=", conversion)
 }
-
-# The Boudewyn fields the conversion reads, by table, in a fixed order: the cache key encodes them by
-# name, so swapped columns or edited coefficients change it, and metadata (plot counts, RMSE) does not
-.boudewynKeyFields <- list(
-  table3 = c("a", "b", "volm"),
-  table4 = c("a", "b", "k", "cap", "volm"),
-  table5 = c("a", "b", "k", "cap", "volm"),
-  table6 = c("a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3"),
-  table7 = c("vol_min", "vol_max", "p_sw_low", "p_sb_low", "p_br_low", "p_fl_low",
-             "p_sw_high", "p_sb_high", "p_br_high", "p_fl_high"))
 
 # dropObsoleteCurves(): keep only cached curves built by the current curve algorithm version, so a
 # planner that loads every cached curve never sees one built by older code
