@@ -22,65 +22,85 @@ test_that("lookupBoudewynKeys errors on unknown species/jurisdiction combination
   )
 })
 
+# The generic checks run with the default method and with the 0.3.x exact inverse
+convMethods <- c("boudewynSplit", "boudewynInverse")
+# The 0.3.x checks of the exact inverse, now run through biomassVolumeConversion's boudewynInverse
+invToVol <- function(...) boudewynBiomassToVol(..., method = "boudewynInverse", tables = ytFixtureTables())
+
 test_that("boudewynBiomassToVol returns data.frame with age and vol_m3ha", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
-  ageB  <- data.frame(age = 0:50, B_gm2 = seq(0, 5000, length.out = 51))
-  result <- boudewynBiomassToVol(ageB,
-    canfi_species = keys$canfi_species,
-    juris_id      = keys$juris_id,
-    ecozone       = keys$ecozone
-  )
-  expect_s3_class(result, "data.frame")
-  expect_named(result, c("age", "vol_m3ha", "lowConfidence"))
-  expect_equal(nrow(result), nrow(ageB))
+  for (m in convMethods) {
+    keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
+    ageB  <- data.frame(age = 0:50, B_gm2 = seq(0, 5000, length.out = 51))
+    result <- boudewynBiomassToVol(ageB,
+      canfi_species = keys$canfi_species,
+      juris_id      = keys$juris_id,
+      ecozone       = keys$ecozone,
+      method        = m,
+      tables        = ytFixtureTables()
+    )
+    expect_s3_class(result, "data.frame")
+    expect_named(result, c("age", "vol_m3ha", "lowConfidence"))
+    expect_equal(nrow(result), nrow(ageB))
+  }
 })
 
 test_that("boudewynBiomassToVol vol_m3ha is always non-negative", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
-  ageB  <- data.frame(age = 0:100, B_gm2 = c(0, seq(100, 10000, length.out = 100)))
-  result <- boudewynBiomassToVol(ageB,
-    canfi_species = keys$canfi_species,
-    juris_id      = keys$juris_id,
-    ecozone       = keys$ecozone
-  )
-  expect_true(all(result$vol_m3ha >= 0))
+  for (m in convMethods) {
+    keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
+    ageB  <- data.frame(age = 0:100, B_gm2 = c(0, seq(100, 10000, length.out = 100)))
+    result <- boudewynBiomassToVol(ageB,
+      canfi_species = keys$canfi_species,
+      juris_id      = keys$juris_id,
+      ecozone       = keys$ecozone,
+      method        = m,
+      tables        = ytFixtureTables()
+    )
+    expect_true(all(result$vol_m3ha >= 0))
+  }
 })
 
 test_that("boudewynBiomassToVol returns zero volume at zero biomass", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
-  ageB  <- data.frame(age = 0L, B_gm2 = 0)
-  result <- boudewynBiomassToVol(ageB,
-    canfi_species = keys$canfi_species,
-    juris_id      = keys$juris_id,
-    ecozone       = keys$ecozone
-  )
-  expect_equal(result$vol_m3ha, 0)
+  for (m in convMethods) {
+    keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
+    ageB  <- data.frame(age = 0L, B_gm2 = 0)
+    result <- boudewynBiomassToVol(ageB,
+      canfi_species = keys$canfi_species,
+      juris_id      = keys$juris_id,
+      ecozone       = keys$ecozone,
+      method        = m,
+      tables        = ytFixtureTables()
+    )
+    expect_equal(result$vol_m3ha, 0)
+  }
 })
 
 test_that("boudewynBiomassToVol volume increases monotonically with biomass", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
-  keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
-  # strictly increasing biomass sequence
-  ageB  <- data.frame(age = 1:20, B_gm2 = seq(500, 10000, length.out = 20))
-  result <- boudewynBiomassToVol(ageB,
-    canfi_species = keys$canfi_species,
-    juris_id      = keys$juris_id,
-    ecozone       = keys$ecozone
-  )
-  expect_true(all(diff(result$vol_m3ha) >= 0))
+  for (m in convMethods) {
+    keys  <- lookupBoudewynKeys("Pice_mar", juris_id = "BC")
+    # strictly increasing biomass sequence
+    ageB  <- data.frame(age = 1:20, B_gm2 = seq(500, 10000, length.out = 20))
+    result <- boudewynBiomassToVol(ageB,
+      canfi_species = keys$canfi_species,
+      juris_id      = keys$juris_id,
+      ecozone       = keys$ecozone,
+      method        = m,
+      tables        = ytFixtureTables()
+    )
+    expect_true(all(diff(result$vol_m3ha) >= 0))
+  }
 })
 
 test_that("every species lookup row points at the matching Boudewyn species", {
   skip_if_no_lookup()
   lut <- loadSpeciesLookup()
-  t3  <- loadBoudewynTable("table3")
+  skip_if_no_boudewyn()   # the full NFI Table 3, pre-downloaded into the project's inputs/
+  wd  <- Sys.getenv("TESTTHAT_WD")
+  f3  <- file.path(wd, "inputs", c("boudewyn_table3.csv", "appendix2_table3.csv"))
+  t3  <- utils::read.csv(f3[file.exists(f3)][1], stringsAsFactors = FALSE)
   names(t3) <- trimws(names(t3))
   t3Names <- unique(t3[, c("canfi_species", "genus", "species")])
   for (i in seq_len(nrow(lut))) {
@@ -112,24 +132,20 @@ test_that("western redcedar and western hemlock have lookup entries", {
 
 # ── exact inverse of the forward Boudewyn chain (CBMutils::AGBtoM3) ────────
 
-boudewynTables <- function() {
-  setNames(lapply(paste0("table", 3:7), loadBoudewynTable), paste0("table", 3:7))
-}
+boudewynTables <- function() ytFixtureTables()$nfi_current[paste0("table", 3:7)]
 
 test_that("boudewynBiomassToVol returns the volume the forward chain started from", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
   p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
   vol  <- c(50, 100, 200)
   ageB <- data.frame(age = c(40L, 60L, 90L), B_gm2 = CBMutils::m3ToAGB(vol, p) * 100)
-  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
+  res  <- invToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone)
   expect_equal(res$vol_m3ha, vol, tolerance = 1e-6)
 })
 
 test_that("the old 6_tb + inverse Table 3 route overstated volume by more than 40% at 100 m3/ha", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
   p    <- CBMutils::boudewynParamsM3(keys$canfi_species, keys$juris_id, keys$ecozone, boudewynTables())
   B    <- CBMutils::m3ToAGB(100, p)   # t/ha of a stand with 100 m3/ha merchantable volume
@@ -144,7 +160,7 @@ test_that("the old 6_tb + inverse Table 3 route overstated volume by more than 4
   pstem <- 1 / (1 + exp(r$a1 + r$a2 * B + r$a3 * l) + exp(r$b1 + r$b2 * B + r$b3 * l) +
                   exp(r$c1 + r$c2 * B + r$c3 * l))
   oldVol <- (B * pstem / p$table3$a)^(1 / p$table3$b)
-  newVol <- boudewynBiomassToVol(data.frame(age = 60L, B_gm2 = B * 100),
+  newVol <- invToVol(data.frame(age = 60L, B_gm2 = B * 100),
                                  keys$canfi_species, keys$juris_id, keys$ecozone)$vol_m3ha
   expect_equal(newVol, 100, tolerance = 1e-6)
   expect_gt(oldVol / newVol, 1.4)
@@ -152,54 +168,13 @@ test_that("the old 6_tb + inverse Table 3 route overstated volume by more than 4
 
 test_that("boudewynBiomassToVol sets volume to 0 below minMerchAge", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   keys <- lookupBoudewynKeys("Pinu_con", juris_id = "BC")
   ageB <- data.frame(age = c(5L, 14L, 15L, 30L), B_gm2 = c(2000, 4000, 4500, 8000))
-  res  <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 15L)
+  res  <- invToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 15L)
   expect_equal(res$vol_m3ha[1:2], c(0, 0))
   expect_true(all(res$vol_m3ha[3:4] > 0))
-  res0 <- boudewynBiomassToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 0L)
+  res0 <- invToVol(ageB, keys$canfi_species, keys$juris_id, keys$ecozone, minMerchAge = 0L)
   expect_true(all(res0$vol_m3ha > 0))
-})
-
-# ── Boudewyn tables are fetched through prepInputs ──────────────────────────
-
-test_that("loadBoudewynTable downloads through prepInputs and parses the same table", {
-  testthat::skip_if_not_installed("reproducible")
-  slots <- c(".boudewyn_table3", ".boudewyn_table6")
-  orig <- mget(slots, envir = .pkgEnv, ifnotfound = list(NULL))
-  on.exit(for (s in slots) .pkgEnv[[s]] <- orig[[s]])
-
-  # Reference: the plain download the module used before
-  urls <- c(table3    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table3.csv",
-            table6    = "https://nfi.nfis.org/resources/biomass_models/appendix2_table6.csv")
-  refDir <- tempfile("ref"); dir.create(refDir)
-  inDir  <- tempfile("shared"); dir.create(inDir)   # stands in for the shared input folder
-  dest   <- tempfile("dest"); dir.create(dest)
-  on.exit(unlink(c(refDir, inDir, dest), recursive = TRUE), add = TRUE)
-  oo <- options(reproducible.inputPaths = inDir, reproducible.useCache = FALSE,
-                reproducible.overwrite = TRUE)
-  on.exit(options(oo), add = TRUE)
-
-  # The reference downloads double as the availability check
-  refs <- lapply(names(urls), function(tn) {
-    f <- file.path(refDir, paste0(tn, ".csv"))
-    ok <- tryCatch({suppressWarnings(utils::download.file(urls[[tn]], f, quiet = TRUE)); TRUE},
-                   error = function(e) FALSE)
-    if (ok) utils::read.csv(f, stringsAsFactors = FALSE) else NULL
-  })
-  names(refs) <- names(urls)
-  if (any(vapply(refs, is.null, logical(1)))) testthat::skip("nfi.nfis.org is unreachable")
-
-  for (tn in names(urls)) {
-    ref <- refs[[tn]]
-    .pkgEnv[[paste0(".boudewyn_", tn)]] <- NULL
-    got <- suppressMessages(loadBoudewynTable(tn, dir = dest))
-    expect_identical(got, ref)
-    expect_true(file.exists(file.path(dest, basename(urls[[tn]]))))
-  }
-  # prepInputs' shared-input-folder mechanism applied: both files sit in the input path
-  expect_true(all(file.exists(file.path(inDir, basename(urls)))))
 })
 
 wsParams <- function() {
@@ -208,14 +183,13 @@ wsParams <- function() {
 }
 wsVol <- function(B, age = seq_along(B) + 39L, minMerchAge = 15L) {
   w <- wsParams()
-  list(res = suppressWarnings(boudewynBiomassToVol(data.frame(age = age, B_gm2 = B * 100), w$keys$canfi_species,
-                                                   w$keys$juris_id, w$keys$ecozone, minMerchAge = minMerchAge)),
+  list(res = suppressWarnings(invToVol(data.frame(age = age, B_gm2 = B * 100), w$keys$canfi_species,
+                                       w$keys$juris_id, w$keys$ecozone, minMerchAge = minMerchAge)),
        inv = CBMutils::AGBtoM3(B, w$p))
 }
 
 test_that("in an ambiguous range, volume blends from the smallest to the largest match with biomass", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   w <- wsParams()
   v <- seq(10, 25, by = 0.01); f <- CBMutils::m3ToAGB(v, w$p)
   Bu <- max(f[v < 15]); Bl <- min(f[v > 13 & v < 25])     # the dip's peak and trough biomass
@@ -231,7 +205,6 @@ test_that("in an ambiguous range, volume blends from the smallest to the largest
 
 test_that("volume is continuous and rising in biomass across an ambiguous range", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   B <- seq(58, 64, by = 0.01)
   x <- wsVol(B, age = rep(60L, length(B)))
   expect_true(all(diff(x$res$vol_m3ha) >= -1e-9))
@@ -240,7 +213,6 @@ test_that("volume is continuous and rising in biomass across an ambiguous range"
 
 test_that("the blend does not depend on the trajectory (rising, declining, shuffled ages)", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   B <- c(59, 60.5, 61, 61.5, 62, 63)
   up   <- wsVol(B)$res$vol_m3ha
   down <- wsVol(rev(B))$res$vol_m3ha
@@ -251,7 +223,6 @@ test_that("the blend does not depend on the trajectory (rising, declining, shuff
 
 test_that("missing biomass gives 0, flagged, and leaves the other ages alone", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   x  <- wsVol(c(59, 60.5, 61, NA, 63))
   x0 <- wsVol(c(59, 60.5, 61, 63))
   expect_equal(x$res$vol_m3ha[4], 0)
@@ -261,7 +232,6 @@ test_that("missing biomass gives 0, flagged, and leaves the other ages alone", {
 
 test_that("minMerchAge is validated", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   expect_error(wsVol(c(59, 63), minMerchAge = NA))
 })
 
@@ -281,13 +251,12 @@ test_that("boudewynKeysForSpecies uses the lookup's ecozone by default and the g
 
 test_that("an empty ecozone gives the default keys, and a changed ecozone makes cached curves stale", {
   skip_if_no_lookup()
-  skip_if_no_boudewyn()
   expect_identical(boudewynKeysForSpecies("Pice_mar", "BC", integer(0)),
                    boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_))
   k9  <- boudewynKeysForSpecies("Pice_mar", "BC", NA_integer_)$Pice_mar
   k14 <- boudewynKeysForSpecies("Pice_mar", "BC", 14L)$Pice_mar
-  in9  <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k9)
-  in14 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k14)
+  in9  <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k9, conversion = mockConv)
+  in14 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, k14, conversion = mockConv)
   cache <- list("Pice_mar|med|ECO_1" = structure(data.frame(age = 0, vol_m3ha = 0), inputsKey = in9))
   expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in9, cache), character(0))
   expect_identical(staleDevTypes("Pice_mar|med|ECO_1", in14, cache), "Pice_mar|med|ECO_1")

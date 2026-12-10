@@ -65,49 +65,45 @@ test_that("saveCurveCache creates parent directories if needed", {
 
 # ── inputs-aware cache (curveInputsKey, staleDevTypes) ──────────────────────
 
-# A CanFI species / jurisdiction / ecozone present in both Boudewyn tables (black spruce, BC, ecozone 9)
+# Boudewyn keys of black spruce, BC, ecozone 9
 mock_boudKeys <- function() list(canfi_species = 101L, juris_id = "BC", ecozone = 9L)
 
 test_that("curveInputsKey is stable for identical inputs", {
-  skip_if_no_boudewyn()
-  k1 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
-  k2 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
+  k1 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)
+  k2 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)
   expect_identical(k1, k2)
 })
 
 test_that("curveInputsKey changes with every input that shapes the curve", {
-  skip_if_no_boudewyn()
-  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
+  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)
   sp <- mock_species(); sp[speciesCode == "Pice_mar", growthcurve := 0.717]
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys())))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)))
   sp <- mock_species(); sp[speciesCode == "Pice_mar", mortalityshape := 21]
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys())))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)))
   sp <- mock_species(); sp[speciesCode == "Pice_mar", longevity := 250L]
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys())))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)))
   se <- mock_speciesEcoregion(); se[speciesCode == "Pice_mar" & ecoregionGroup == "ECO_1", maxANPP := 600]
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys())))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys(), conversion = mockConv)))
   se <- mock_speciesEcoregion(); se[speciesCode == "Pice_mar" & ecoregionGroup == "ECO_1", maxB := 10575]
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys())))
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 250L, mock_boudKeys())))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys(), conversion = mockConv)))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 250L, mock_boudKeys(), conversion = mockConv)))
   bk <- mock_boudKeys(); bk$canfi_species <- 104L
-  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)))
+  expect_false(identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk, conversion = mockConv)))
 })
 
 test_that("curveInputsKey ignores other species and ecoregions", {
-  skip_if_no_boudewyn()
-  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
+  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)
   sp <- mock_species(); sp[speciesCode == "Pice_gla", growthcurve := 0.9]
   se <- mock_speciesEcoregion(); se[ecoregionGroup == "ECO_2", maxB := 1]
-  expect_identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, se, 300L, mock_boudKeys()))
+  expect_identical(base, curveInputsKey("Pice_mar", "ECO_1", sp, se, 300L, mock_boudKeys(), conversion = mockConv))
 })
 
 test_that("curveInputsKey accepts factor codes and errors on a missing row", {
-  skip_if_no_boudewyn()
   sp <- mock_species()[, speciesCode := factor(speciesCode)]
   se <- mock_speciesEcoregion()[, `:=`(speciesCode = factor(speciesCode), ecoregionGroup = factor(ecoregionGroup))]
-  expect_identical(curveInputsKey(factor("Pice_mar"), factor("ECO_1"), sp, se, 300L, mock_boudKeys()),
-                   curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys()))
-  expect_error(curveInputsKey("Pice_mar", "ECO_9", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys()))
+  expect_identical(curveInputsKey(factor("Pice_mar"), factor("ECO_1"), sp, se, 300L, mock_boudKeys(), conversion = mockConv),
+                   curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv))
+  expect_error(curveInputsKey("Pice_mar", "ECO_9", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv))
 })
 
 test_that("staleDevTypes returns missing keys, keys with changed inputs and keys cached without inputsKey", {
@@ -134,73 +130,27 @@ test_that("inputsKey survives the cache round-trip", {
 })
 
 test_that("curveInputsKey works on keyed tables like LandR's (column names shadow arguments)", {
-  skip_if_no_boudewyn()
   sp <- mock_species(); sp[, `:=`(species = speciesCode, speciesCode = factor(speciesCode))]; setkey(sp, speciesCode)
   se <- mock_speciesEcoregion(); se[, speciesCode := factor(speciesCode)]; setkey(se, speciesCode)
-  k <- curveInputsKey("Pice_gla", "ECO_2", sp, se, 300L, mock_boudKeys())
+  k <- curveInputsKey("Pice_gla", "ECO_2", sp, se, 300L, mock_boudKeys(), conversion = mockConv)
   expect_match(k, paste0("|growthcurve=", sprintf("%a", 0.25), "|mortalityshape=", sprintf("%a", 10),
                          "|maxANPP=", sprintf("%a", 90), "|maxB=", sprintf("%a", 9000), "|"), fixed = TRUE)
 })
 
 test_that("curveInputsKey distinguishes nearby doubles and survives an RDS round-trip of its inputs", {
-  skip_if_no_boudewyn()
   se <- mock_speciesEcoregion()
   se2 <- copy(se)[speciesCode == "Pice_mar" & ecoregionGroup == "ECO_1", maxANPP := 100 + 1e-13]
-  k1 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys())
-  expect_false(identical(k1, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se2, 300L, mock_boudKeys())))
+  k1 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), se, 300L, mock_boudKeys(), conversion = mockConv)
+  expect_false(identical(k1, curveInputsKey("Pice_mar", "ECO_1", mock_species(), se2, 300L, mock_boudKeys(), conversion = mockConv)))
   path <- tempfile(fileext = ".rds"); on.exit(unlink(path))
   saveRDS(list(sp = mock_species(), se = se), path); rt <- readRDS(path)
-  expect_identical(k1, curveInputsKey("Pice_mar", "ECO_1", rt$sp, rt$se, 300L, mock_boudKeys()))
-})
-
-test_that("curveInputsKey changes when a Boudewyn coefficient changes but the identifiers do not", {
-  skip_if_no_boudewyn()
-  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
-  bk <- mock_boudKeys()
-  keyWithEditedTable <- function(tbl, idCol, coefCol) {
-    slot <- paste0(".boudewyn_", tbl)
-    orig <- loadBoudewynTable(tbl)
-    on.exit(.pkgEnv[[slot]] <- orig)   # restored even if the key throws
-    edited <- orig
-    row <- which(edited[[idCol]] == bk$canfi_species & edited$juris_id == bk$juris_id &
-                   edited$ecozone == bk$ecozone)[1]
-    edited[row, coefCol] <- edited[row, coefCol] * 1.01
-    .pkgEnv[[slot]] <- edited
-    curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)
-  }
-  expect_false(identical(base, keyWithEditedTable("table3", "canfi_species", "a")))
-  expect_false(identical(base, keyWithEditedTable("table4", "canfi_species", "cap")))
-  expect_false(identical(base, keyWithEditedTable("table6", "canfi_species", "b2")))
-  expect_false(identical(base, keyWithEditedTable("table7", "canfi_species", "vol_min")))
-  expect_identical(base, curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk))
-})
-
-test_that("loadBoudewynTable with an explicit dir reads only from that dir", {
-  skip_if_no_boudewyn()
-  slot <- ".boudewyn_table3"
-  orig <- .pkgEnv[[slot]]
-  on.exit(.pkgEnv[[slot]] <- orig)
-  d <- tempfile(); dir.create(d); on.exit(unlink(d, recursive = TRUE), add = TRUE)
-  tbl <- utils::read.csv(file.path(Sys.getenv("TESTTHAT_WD"), "inputs", "boudewyn_table3.csv"))
-  tbl$a <- tbl$a * 2
-  utils::write.csv(tbl, file.path(d, "boudewyn_table3.csv"), row.names = FALSE)
-  .pkgEnv[[slot]] <- NULL
-  expect_equal(loadBoudewynTable("table3", dir = d)$a, tbl$a)
-})
-
-test_that("boudewynCoefficients returns the rows boudewynBiomassToVol uses", {
-  skip_if_no_boudewyn()
-  co <- boudewynCoefficients(101L, "BC", 9L)
-  expect_named(co, paste0("table", 3:7))
-  for (tbl in co) expect_equal(nrow(tbl), 1L)
-  expect_error(boudewynCoefficients(-1L, "BC", 9L), "Table 3")
+  expect_identical(k1, curveInputsKey("Pice_mar", "ECO_1", rt$sp, rt$se, 300L, mock_boudKeys(), conversion = mockConv))
 })
 
 test_that("curveInputsKey changes with minMerchAge", {
-  skip_if_no_boudewyn()
-  k15 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
+  k15 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(), conversion = mockConv)
   k10 <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys(),
-                        minMerchAge = 10L)
+                        minMerchAge = 10L, conversion = mockConv)
   expect_false(identical(k15, k10))
 })
 
@@ -210,28 +160,4 @@ test_that("dropObsoleteCurves removes curves built by another curve algorithm ve
                 c = data.frame(age = 0:2, vol_m3ha = 0))       # no inputsKey: built before keys existed
   kept <- dropObsoleteCurves(cache)
   expect_named(kept, "a")
-})
-
-test_that("curveInputsKey changes when a Table 5 coefficient changes, not when a count does", {
-  skip_if_no_boudewyn()
-  base <- curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, mock_boudKeys())
-  bk <- mock_boudKeys()
-  edit <- function(tbl, rowFun, col, f) {
-    slot <- paste0(".boudewyn_", tbl); orig <- loadBoudewynTable(tbl)
-    on.exit(.pkgEnv[[slot]] <- orig)
-    e <- orig; r <- rowFun(e); e[r, col] <- f(e[r, col]); .pkgEnv[[slot]] <- e
-    curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)
-  }
-  t3row <- function(e) which(e$canfi_species == bk$canfi_species & e$juris_id == bk$juris_id & e$ecozone == bk$ecozone)[1]
-  co <- boudewynCoefficients(bk$canfi_species, bk$juris_id, bk$ecozone)
-  t5row <- function(e) which(e$genus == co$table5$genus & e$juris_id == co$table5$juris_id & e$ecozone == co$table5$ecozone)[1]
-  expect_false(identical(base, edit("table5", t5row, "k", function(x) x * 1.01)))
-  expect_identical(base, edit("table3", t3row, "count", function(x) x + 1))
-  # swapped coefficient columns change the key (fields are encoded by name)
-  swap <- function() {
-    slot <- ".boudewyn_table3"; orig <- loadBoudewynTable("table3"); on.exit(.pkgEnv[[slot]] <- orig)
-    e <- orig; names(e)[match(c("a", "b"), names(e))] <- c("b", "a"); .pkgEnv[[slot]] <- e
-    curveInputsKey("Pice_mar", "ECO_1", mock_species(), mock_speciesEcoregion(), 300L, bk)
-  }
-  expect_false(identical(base, swap()))
 })
