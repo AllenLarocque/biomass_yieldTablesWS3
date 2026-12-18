@@ -1,3 +1,9 @@
+# biomass_yieldTablesWS3 0.4.1
+
+* Pins biomassVolumeConversion at d4736d4 (0.1.1) instead of 6221dc1 (0.1.0), the commit yieldCurves_LandR
+  pins, so the two modules ask a shared project library for the same version. 0.1.1 only adds
+  `boudewynKeys()` (and a vignette section); the conversion functions are unchanged, so curves are identical.
+
 # biomass_yieldTablesWS3 0.4.0
 
 ## New
